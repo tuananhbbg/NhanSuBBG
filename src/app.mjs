@@ -120,7 +120,12 @@ export function createApp({ store, key, puller, fetcher = fetch, clock = Date.no
         const u = whoami(req); if (path === '/api/boot') return send(200, { version: VERSION, pc: onPc(req), setup: !hasOwner(), mock, today: dayOf(clock()), user: u && { name: u.name, role: u.role } });
         need(Object.hasOwn(GET, path), 'Không có trang này.', 404); need(u, 'Cần đăng nhập.', 401); need(LEVELS[u.role] >= GET[path][0], 'Tài khoản này không có quyền xem.', 403); need(onPc(req) || !PC_ONLY.has(path), 'Mục này chỉ mở được trên máy tính đang chạy BBG.', 403); return send(200, await GET[path][1](url.searchParams, u));
       }
-      need(req.method === 'POST', 'Không hỗ trợ.', 405); need(req.headers.origin === here && req.headers['content-type']?.startsWith('application/json'), 'Yêu cầu bị từ chối.', 403); const b = await body(req); let r;
+      need(req.method === 'POST', 'Không hỗ trợ.', 405);
+      const browserOrigin = local(req) && req.headers['x-forwarded-proto'] === 'https' && req.headers['x-forwarded-host']
+        ? 'https://' + String(req.headers['x-forwarded-host']).split(',')[0].trim()
+        : here;
+      need((req.headers.origin === here || req.headers.origin === browserOrigin) && req.headers['content-type']?.startsWith('application/json'), 'Yêu cầu bị từ chối.', 403);
+      const b = await body(req); let r;
       if (path === '/api/setup') { need(!hasOwner(), 'Đã có chủ sở hữu.', 409); need(onPc(req), 'Tạo tài khoản đầu tiên trên chính máy đang chạy BBG.', 403); r = enter(Number(run("INSERT INTO users(name,pw,role) VALUES(?,?,'owner')", text(b.name, 'tên đăng nhập', 40), hash(password(b.password))).lastInsertRowid), req); }
       else if (path === '/api/login') r = login(b, req);
       else { need(Object.hasOwn(POST, path), 'Không có thao tác này.', 404); const u = whoami(req); need(u, 'Cần đăng nhập.', 401); need(LEVELS[u.role] >= POST[path][0], 'Tài khoản này không có quyền.', 403); need(onPc(req) || !PC_ONLY.has(path), 'Mục này chỉ sửa được trên máy tính đang chạy BBG.', 403); r = await POST[path][1](b, u, req); }
