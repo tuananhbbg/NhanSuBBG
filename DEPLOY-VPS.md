@@ -10,12 +10,14 @@
 
 Vercel static output `web` **không** thay thế backend: nó chỉ phục vụ HTML/CSS/JS, trong khi ứng dụng cần API, SQLite và tác vụ đồng bộ chạy nền. Dùng hướng dẫn này để chạy toàn bộ ứng dụng trên VPS.
 
-## Yêu cầu VPS
+## Yêu cầu VPS và tên miền
 
 - Linux 64-bit.
 - Docker Engine và Docker Compose plugin.
-- Tên miền có DNS A record trỏ đến IPv4 của VPS.
+- Một tên miền phụ dành cho API, ví dụ `api.tenmien-cua-anh.vn`, có DNS A record trỏ đến IPv4 của VPS.
 - Mở inbound TCP 80 và TCP 443. UDP 443 là tùy chọn cho HTTP/3.
+- Frontend tiếp tục được phục vụ tại Vercel, ví dụ `https://nhansubbg.vercel.app`.
+
 
 ## Cài đặt lần đầu
 
@@ -51,6 +53,28 @@ Vercel static output `web` **không** thay thế backend: nó chỉ phục vụ 
    ```
 
 7. Mở `https://<BBG_DOMAIN>`. Nếu chưa có database, tạo tài khoản chủ lần đầu. Sau đó kiểm tra đăng nhập, các mục cài đặt và API.
+
+## Kết nối Vercel frontend với VPS backend
+
+Vercel phục vụ nội dung tĩnh từ `web/` và chạy một function proxy nhỏ cho các URL `/api/*`. Function chuyển tiếp yêu cầu tới VPS bằng HTTPS; Node.js, SQLite và tiến trình đồng bộ vẫn chạy liên tục trên VPS.
+
+Sau khi VPS đã chạy và API domain hoạt động:
+
+1. Trong Vercel Project Settings → Environment Variables, thêm:
+   - `BBG_API_ORIGIN` = `https://api.tenmien-cua-anh.vn` (không có dấu / ở cuối).
+   - `BBG_PROXY_SECRET` = đúng giá trị `BBG_PROXY_SECRET` đã đặt trong file `.env` trên VPS.
+2. Chọn môi trường Production (và Preview nếu muốn thử các preview deployment). Không đưa giá trị secret vào code hoặc GitHub.
+3. Trong Settings → Build and Deployment:
+   - Framework Preset: Other.
+   - Root Directory: repository root (`.`), không chọn `web` vì function proxy nằm ở thư mục `api/`.
+   - Build Command: để trống.
+   - Output Directory: `web` (đã khai báo trong `vercel.json`).
+4. Merge nhánh triển khai đã review vào nhánh Production Branch của Vercel (thường là `main`) hoặc triển khai Preview để thử trước.
+5. Redeploy sau khi thêm Environment Variables. Kiểm tra `/api/boot` trả JSON phiên bản BBG thay vì 503/502, rồi thử đăng nhập và xem bảng.
+
+Nếu chưa có VPS hoặc chưa cấu hình `BBG_API_ORIGIN` và `BBG_PROXY_SECRET`, trang tĩnh vẫn có thể tải nhưng các API trả 503. Đây chưa phải bản BBG dùng thật.
+
+Cấu hình proxy chỉ cho phép Backend nhận request mang header bí mật do Vercel function thêm. Caddy từ chối request trực tiếp thiếu header này. Không bật cache cho các API có phiên đăng nhập hoặc dữ liệu nhân sự.
 
 ## Chuyển dữ liệu từ máy local
 
