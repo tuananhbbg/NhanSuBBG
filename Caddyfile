@@ -1,8 +1,10 @@
 {
-    email {$ACME_EMAIL:}
+    email {$ACME_EMAIL}
 }
 
 {$BBG_DOMAIN} {
     encode zstd gzip
-    reverse_proxy bbg:8092
+    reverse_proxy bbg:8092 {
+        header_up X-BBG-Trusted-Proxy {$BBG_PROXY_SECRET}
+    }
 }
