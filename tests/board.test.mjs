@@ -1,0 +1,131 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { randomBytes } from 'node:crypto'; import { once } from 'node:events'; import { existsSync } from 'node:fs';
+import { openStore, seedOrder, capTo28 } from '../src/store.mjs'; import { createPuller } from '../src/pull.mjs'; import { createApp } from '../src/app.mjs'; import { buildBoard, keywordOwner, level, nameFault } from '../src/board.mjs'; import { importOld } from '../src/import.mjs'; import { lock, startOf, unlock, plus } from '../src/util.mjs'; import { fake, id, KEY, SHOP, TEAM, TOKEN } from './fake.mjs';
+const day = '2026-12-10', J = (o, s = 200) => new Response(JSON.stringify(o), { status: s });
+function world({ setup = true, at = startOf(day) + 15 * 3600e3 } = {}) {
+  const w = { now: at }; w.f = fake(() => w.now); w.key = randomBytes(32); const s = w.store = openStore(':memory:'); s.set('limits', { max: 35, warn: 28 }); // các bài dưới tính theo 35/28
+ 
+  if (setup) { s.run("INSERT INTO tokens VALUES(1,'BBG',?,NULL)", lock(w.key, TOKEN, 'token:1')); for (let i = 1; i < 4; i++) s.run('INSERT INTO accounts(id,name,token_id,fee) VALUES(?,?,1,3)', String(100000 + i), 'BBG 0' + i); s.set('pos', { shop: SHOP, box: lock(w.key, JSON.stringify({ shop: SHOP, key: KEY }), 'pos') }); TEAM.forEach(([n, k], i) => s.run('INSERT INTO staff(name,pos_id,keywords) VALUES(?,?,?)', n, id(i + 1), k)); }
+  w.puller = createPuller({ store: s, key: w.key, fetcher: (...a) => w.f.fetch(...a), clock: () => w.now }); w.board = (from = day, to = day, only) => buildBoard(s, { from, to, now: w.now, only }); return w;
+}
+const cost = (w, i, days) => days.reduce((n, d) => n + w.f.camps.filter(c => c.i === i && c.j < 3).reduce((m, c) => m + w.f.cost(c, d) * 1.03, 0), 0);
+
+test('số từng người khớp nguồn: CPQC gồm phí, baht × 760, tỷ lệ là tổng chia tổng', async () => {
+  const w = world(); await w.puller.pull(); const days = Array.from({ length: 10 }, (_, i) => plus('2026-12-01', i)), b = w.board('2026-12-01', day), lan = b.people.find(p => p.name === 'Lan');
+  assert.ok(Math.abs(lan.cost - cost(w, 0, days)) < 1); const mine = days.flatMap(d => w.f.orders(d)).filter(o => o.marketer?.id === id(1) && o.warehouse_id === id(901) && ![6, 7].includes(o.status)); assert.equal(lan.orders, mine.length); assert.ok(Math.abs(lan.sales - mine.reduce((n, o) => n + o.total_price - o.total_discount, 0) / 100 * 760) < 1); assert.equal(lan.cancelled, 10); assert.ok(Math.abs(lan.ratio - lan.cost * 100 / lan.sales) < 1e-6);
+  assert.equal(b.team.cost, Math.round(b.people.reduce((n, p) => n + p.cost, 0)) + (b.team.cost - b.people.reduce((n, p) => n + p.cost, 0))); assert.ok(Math.abs(b.team.sales - b.people.reduce((n, p) => n + p.sales, 0)) <= 6);
+  assert.deepEqual(b.people.map(p => p.name).slice(0, 2), ['Lan', 'Bình']); assert.deepEqual(b.people.map(p => p.level), ['over', 'over', 'warn', 'ok', 'ok', 'ok']); assert.ok(Math.abs(lan.over_by - (lan.cost - lan.sales * .35)) < 2);
+  assert.ok(lan.camps.every(c => c.name.startsWith('lan'))); assert.ok(lan.camps.some(c => c.flag === 'nodata')); assert.ok(b.people.find(p => p.name === 'Bình').camps.some(c => c.flag === 'pricey')); assert.ok(lan.traced < lan.orders); assert.equal(b.loose.length, 1); assert.equal(b.low, true);
+});
+test('mức báo động: đúng 35% chưa vượt; chi mà không đơn; buổi sáng chỉ báo vàng', () => {
+  const L = { max: 35, warn: 28, min_cost: 300000 }, f = (ratio, x = {}) => level({ cost: 1e6, sales: 1, ratio, known: true, ...x }, L);
+  assert.equal(f(35), 'warn'); assert.equal(f(35.01), 'over'); assert.equal(f(28), 'ok'); assert.equal(f(28.1), 'warn'); assert.equal(f(null, { sales: 0 }), 'over'); assert.equal(f(null, { sales: 0, cost: 299999 }), 'idle'); assert.equal(f(50, { known: false }), 'unknown'); assert.equal(level({ cost: 1e6, sales: 0, ratio: null, known: true }, L, true), 'warn');
+});
+test('từ khóa: nguyên từ, đầu tên thắng, dài thắng ngắn, ngang nhau thì để trống', () => {
+  const own = keywordOwner([{ id: 1, active: 1, keywords: 'nam' }, { id: 2, active: 1, keywords: 'nam anh, ta' }, { id: 3, active: 1, keywords: 'hiền' }, { id: 4, active: 1, keywords: 'hien' }, { id: 5, active: 0, keywords: 'cu' }]);
+  assert.equal(own('NAM vay 12'), 1); assert.equal(own('Nam Anh vay'), 2); assert.equal(own('namkhanh'), null); assert.equal(own('ta nam'), 2); assert.equal(own('hien so mi'), null); assert.equal(own('cu do'), null);
+});
+test('hỏi đơn theo ngày tạo giờ Việt Nam, đọc hết các trang; không rõ kho BIG BOOM thì dừng', async () => {
+  const w = world(); await w.puller.pull(); const q = w.f.calls.find(u => u.pathname.endsWith('/orders')).searchParams; assert.equal(q.get('updateStatus'), 'inserted_at'); assert.equal(+q.get('startDateTime'), startOf(day) / 1000); assert.equal(+q.get('endDateTime'), startOf(day) / 1000 + 86399); assert.ok(q.getAll('fields[]').includes('marketer') && !q.getAll('fields[]').some(f => /phone|name|address/.test(f)));
+  const p = world(), base = p.f.orders; p.f.orders = d => { const one = base(d)[0]; return Array.from({ length: 450 }, (_, i) => ({ ...one, id: i + 1, status: 0 })); }; await p.puller.pull(); assert.equal(p.board().people.find(x => x.name === 'Lan').orders, 450); assert.ok(p.f.calls.some(u => u.searchParams.get('page_number') === '3'));
+  const x = world(); x.f.stores = [{ id: id(5), name: 'Kho A' }]; await x.puller.pull(); const b = x.board(); assert.ok(b.people.every(p => p.level === 'unknown')); assert.match(b.notes.join(), /BIG BOOM/); assert.equal(x.f.calls.filter(u => u.pathname.endsWith('/orders')).length, 0);
+});
+test('chỉ cộng đơn của kho có gắn marketer; hủy, xóa, kho khác, chưa chọn kho, tiền khác đều tách riêng', async () => {
+  const w = world(); w.f.odd = true; await w.puller.pull(); const row = () => w.board().people.find(p => p.name === 'Lan'), a = row(), notes = w.board().notes.join(); assert.match(notes, /1 đơn của đội chưa chọn kho/); assert.match(notes, /1 đơn của đội không dùng tiền baht/); assert.equal(a.cancelled, 1);
+  w.store.set('limits', { cancelled: true }); const b = row(); assert.equal(b.orders, a.orders + 1); assert.ok(Math.abs(b.sales - a.sales - (9e6 - 5000) / 100 * 760) <= 1);
+  assert.ok(!JSON.stringify(w.store.all('SELECT * FROM orders')).includes('KHACH'));
+});
+test('POSCake không nhận danh sách trường thì đọc bản đầy đủ; trả thiếu đơn hoặc sai ngày thì không ghi', async () => {
+  const w = world(); w.f.fail = u => u.searchParams.has('fields[]') ? J({}, 500) : null; await w.puller.pull(); assert.equal(w.board().people[0].level, 'over');
+  for (const bad of [{ total_entries: 5, total_pages: 1, data: [] }, { total_entries: 1, total_pages: 1, data: [{ id: 1, status: 0, marketer: null, inserted_at: '2026-01-01T00:00:00' }] }, { total_entries: 1, total_pages: 1, data: [{ id: 1, status: 0, inserted_at: day + 'T03:00:00' }] }]) { const x = world(); x.f.fail = u => u.pathname.endsWith('/orders') ? J({ success: true, ...bad }) : null; await x.puller.pull(); assert.equal(x.board().pos_gap, 1); assert.equal(x.board().people[0].level, 'unknown'); }
+});
+test('đơn vào đúng camp qua mã quảng cáo; Meta không cho đọc mã thì tổng theo người vẫn đúng', async () => {
+  const w = world(); await w.puller.pull(); const a = w.board().people.find(p => p.name === 'Quân'); assert.ok(a.camps.every(c => c.orders > 0)); assert.ok(a.traced > 0 && a.traced < a.orders);
+  const x = world(); x.f.fail = u => u.searchParams.get('level') === 'ad' ? J({}, 500) : null; await x.puller.pull(); const b = x.board().people.find(p => p.name === 'Quân'); assert.equal(b.sales, a.sales); assert.ok(b.traced < a.traced);
+});
+test('một tài khoản mất quyền: người đã vượt vẫn báo, số ghi rõ là thiếu', async () => {
+  const w = world(); w.f.fail = u => u.pathname.includes('act_100003') ? J({ error: { code: 200 } }, 403) : null; await w.puller.pull(); const b = w.board(); assert.equal(b.low, true); assert.match(b.notes.join(), /BBG 03: thiếu số 1\/1 ngày.*quyền/); assert.ok(b.people.some(p => p.level === 'over'));
+});
+test('ngày thiếu POS không làm tỷ lệ phồng lên', async () => {
+  const w = world(); w.f.fail = u => u.pathname.endsWith('/orders') && +u.searchParams.get('startDateTime') === startOf('2026-12-09') / 1000 ? J({}, 503) : null; await w.puller.pull(); const b = w.board('2026-12-08', day), p = b.people.find(x => x.name === 'Quân'); assert.ok(b.pos_gap > 0); assert.equal(p.level, 'ok'); assert.ok(p.ratio < 28);
+});
+test('đọc lại không nhân đôi; ngày cũ đã chốt không đọc lại; Meta nặng thì chia đôi', async () => {
+  const w = world(); w.f.fail = u => { const r = u.pathname.endsWith('/insights') && JSON.parse(u.searchParams.get('time_range')); return r && startOf(r.until) - startOf(r.since) > 4 * 864e5 ? J({ error: { code: 1 } }, 500) : null; }; await w.puller.pull(); const a = w.board('2026-12-03', day).team.cost; assert.ok(a > 0); assert.equal(w.board('2026-12-01', day).notes.filter(n => /BBG 0/.test(n)).length, 0);
+  w.f.calls.length = 0; await w.puller.pull(); assert.equal(w.board('2026-12-03', day).team.cost, a); const r = w.f.calls.filter(u => u.pathname.endsWith('/insights')).map(u => JSON.parse(u.searchParams.get('time_range'))); assert.ok(r.length && r.every(x => x.since === day)); assert.equal(w.f.calls.filter(u => u.pathname.endsWith('/orders') && u.searchParams.get('page_number') === '1').length, 1);
+});
+async function serve(t, w) {
+  const app = createApp({ store: w.store, key: w.key, puller: w.puller, fetcher: (...a) => w.f.fetch(...a), clock: () => w.now, origin: 'http://localhost:9' }); app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening'); t.after(async () => { while (w.puller.busy()) await w.puller.pull(); app.server.close(); app.server.closeAllConnections(); });
+  const { request } = await import('node:http'); const call = (path, body, ck = '', head = {}) => new Promise((ok, no) => { const r = request({ port: app.server.address().port, host: '127.0.0.1', path, method: body ? 'POST' : 'GET', headers: { Host: 'localhost:9', Cookie: ck, ...(body ? { 'Content-Type': 'application/json', Origin: 'http://localhost:9' } : {}), ...head } }, async res => { let s = ''; for await (const c of res) s += c; ok({ status: res.statusCode, text: s, json: s.startsWith('{') ? JSON.parse(s) : null, cookie: res.headers['set-cookie']?.[0].split(';')[0] }); }); r.on('error', no); r.end(body && JSON.stringify(body)); }); return { app, call };
+}
+test('cài từ trống tới khi ra số; token và key không lộ ra ngoài', async t => {
+  const w = world({ setup: false }), { call } = await serve(t, w), ck = (await call('/api/setup', { name: 'chu', password: 'mat-khau-dai-1' })).cookie, go = async (p, b) => { const r = await call(p, b, ck); assert.equal(r.status, 200, p + r.text); return r.json; };
+  assert.equal((await call('/api/setup', { name: 'x', password: 'mat-khau-dai-1' })).status, 409); const k = await go('/api/token', { label: 'BBG', token: TOKEN, id: null }), l = await go('/api/accounts/find', { id: k.id }); assert.equal(l.list.length, 7); await go('/api/accounts/add', { token_id: k.id, fee: 3, list: l.list.slice(0, 3) }); assert.equal((await go('/api/pos', { shop: SHOP, key: KEY })).store, 'Kho BIG BOOM');
+  for (const [i, [n, kw]] of TEAM.entries()) await go('/api/staff', { name: n, pos_id: id(i + 1), keywords: kw }); while (w.puller.busy()) await w.puller.pull(); let b = await go('/api/board'); assert.deepEqual(b.people.slice(0, 2).map(p => p.level), ['over', 'over']);
+  await go('/api/owner', { ids: [b.loose[0].id], staff_id: 0, all_days: true }); b = await go('/api/board'); assert.equal(b.loose.length, 0); assert.equal(b.low, false); const all = (await call('/api/setup-data', null, ck)).text + JSON.stringify(b) + JSON.stringify(w.store.all('SELECT * FROM kv')) + JSON.stringify(w.store.all('SELECT * FROM tokens')); assert.ok(!all.includes(TOKEN) && !all.includes(KEY));
+  await go('/api/limits', { max: 50, warn: 40, goal: 350e6, min_cost: 300000, thb: 760, usd: 26000 }); assert.ok((await go('/api/board')).people.every(p => p.level !== 'over'));
+});
+test('nhân viên chỉ thấy số của mình; người xem không sửa được; chặn trang lạ', async t => {
+  const w = world(), { call, app } = await serve(t, w); await w.puller.pull(); const boss = (await call('/api/setup', { name: 'chu', password: 'mat-khau-dai-1' })).cookie; await call('/api/user', { name: 'lan', password: 'mat-khau-dai-2', role: 'staff', staff_id: 1 }, boss); await call('/api/user', { name: 'xem', password: 'mat-khau-dai-3', role: 'all' }, boss);
+  const lan = (await call('/api/login', { name: 'lan', password: 'mat-khau-dai-2' })).cookie, xem = (await call('/api/login', { name: 'xem', password: 'mat-khau-dai-3' })).cookie, r = await call('/api/board?from=2026-12-01&to=' + day, null, lan); assert.deepEqual(r.json.people.map(p => p.name), ['Lan']); assert.equal(r.json.team, null); for (const x of ['Bình', 'Mai', 'khong ten', 'BBG 09']) assert.ok(!r.text.includes(x), x);
+  for (const p of Object.keys(app.routes.post)) { const want = app.routes.post[p][0]; if (want === 3) { assert.equal((await call(p, {}, xem)).status, 403, p); assert.equal((await call(p, {}, lan)).status, 403, p); } assert.equal((await call(p, {})).status, 401, p); } assert.equal((await call('/api/setup-data', null, xem)).status, 403); assert.equal((await call('/api/board')).status, 401);
+  assert.equal((await call('/api/limits', {}, boss, { Origin: 'http://evil' })).status, 403); assert.equal((await call('/', null, '', { Host: 'evil' })).status, 421); assert.equal((await call('/api/board?from=2026-10-01&to=' + day, null, boss)).status, 400); for (let i = 0; i < 8; i++) await call('/api/login', { name: 'chu', password: 'sai' }); assert.equal((await call('/api/login', { name: 'chu', password: 'mat-khau-dai-1' })).status, 429);
+});
+test('nhập từ BBG cũ: giải mã lại token, giữ nhân sự, phí, từ khóa', { skip: !process.env.OLD_BBG || !existsSync(process.env.OLD_BBG) }, () => {
+  const s = openStore(':memory:'), key = randomBytes(32), r = importOld(process.env.OLD_BBG, s, key); assert.deepEqual(r.lost, []); assert.ok(r.accounts > 0 && r.staff > 0); const k = s.one('SELECT * FROM tokens'); assert.ok(unlock(key, k.box, 'token:' + k.id).length >= 20); assert.equal(JSON.parse(unlock(key, s.get('pos').box, 'pos')).shop, s.get('pos').shop); assert.ok(s.all('SELECT * FROM staff').some(x => x.keywords && x.pos_id)); assert.ok(s.all('SELECT * FROM accounts').some(a => a.fee === 3)); assert.ok(s.one("SELECT 1 FROM users WHERE role='owner'")); assert.equal(s.limits().max, 28);
+});
+test('chỉ liên kết được tên có chữ BBG, MKT xếp trước, trùng tên gộp làm một', async t => {
+  const w = world(), { call } = await serve(t, w), ck = (await call('/api/setup', { name: 'chu', password: 'mat-khau-dai-1' })).cookie, get = async () => (await call('/api/setup-data', null, ck)).json;
+  await w.puller.pull(); let d = await get(); assert.equal(d.pos_people.length, 7); assert.ok(d.pos_people.every(p => /BBG/.test(p.name))); assert.equal(d.pos_people.at(-1).name, 'Thu Phương SALE - BBG'); assert.deepEqual(d.pos_people.filter(p => p.name === 'Lan MKT BBG').map(p => [p.orders > 0, p.same]), [[true, 2]]); assert.deepEqual(d.pos_others.map(p => p.name), ['Phạm Hiền']);
+  for (const x of [61, 63]) assert.equal((await call('/api/staff', { name: 'X', pos_id: id(x), keywords: '' }, ck)).status, 400);
+  w.f.hien = 'Phạm Hiền MKT BBG'; w.now += 61e3; d = await get(); assert.equal(d.pos_others.length, 0); assert.equal((await call('/api/staff', { name: 'Hiền', pos_id: id(61), keywords: 'hien' }, ck)).status, 200);
+  w.f.hien = 'Phạm Hiền'; w.now += 61e3; assert.ok((await get()).pos_people.some(p => p.name === 'Phạm Hiền')); await call('/api/store', { id: 'all' }, ck); assert.ok(!(await get()).pos_people.some(p => /APEX|Vinny/.test(p.name)));
+});
+test('không đọc được đơn thì vẫn nối được người và báo rõ', async t => {
+  const w = world(), { call } = await serve(t, w), ck = (await call('/api/setup', { name: 'chu', password: 'mat-khau-dai-1' })).cookie; w.f.fail = u => u.pathname.endsWith('/orders') ? J({}, 403) : null; await w.puller.pull(); const d = (await call('/api/setup-data', null, ck)).json; assert.match(d.crew_error, /quyền xem đơn hàng/); assert.equal(d.pos_people.length, 7);
+});
+test('nâng cấp từ v1.0: giữ cài đặt, bỏ số bán cũ, đọc lại đơn', async () => {
+  const { DatabaseSync } = await import('node:sqlite'), { rmSync } = await import('node:fs'), f = '/tmp/bbg-v1-test.db'; for (const x of ['', '-wal', '-shm']) rmSync(f + x, { force: true });
+  let s = openStore(f); s.run("INSERT INTO staff(name,pos_id) VALUES('Lan','x')"); s.run("INSERT INTO pulls VALUES('pos','2026-12-01',1,NULL),('acc:1','2026-12-01',1,NULL)"); s.db.exec("DROP TABLE orders; DROP TABLE ads; DROP TABLE makers; DROP TABLE targets; ALTER TABLE staff DROP COLUMN ord; CREATE TABLE sales(day TEXT); CREATE TABLE camp_sales(day TEXT); PRAGMA user_version=1"); s.close();
+  s = openStore(f); assert.equal(s.one('SELECT name FROM staff').name, 'Lan'); assert.deepEqual(s.all('SELECT source FROM pulls').map(p => p.source), ['acc:1']); assert.equal(s.all('SELECT * FROM orders').length, 0); s.close(); s = openStore(f); s.close(); for (const x of ['', '-wal', '-shm']) rmSync(f + x, { force: true });
+});test('dòng cả đội: tổng khớp từng người, KPI đội theo số người đang làm; múi giờ +7 khác tên không báo lệch', async () => {
+  const w = world(); await w.puller.pull(); w.store.run("UPDATE staff SET active=0 WHERE name='Dũng'"); w.store.run("UPDATE accounts SET tz='Asia/Tomsk' WHERE id='100001'"); w.store.run("UPDATE accounts SET tz='America/New_York' WHERE id='100002'");
+  const b = w.board('2026-12-01', day), T = b.team, sum = k => b.people.reduce((n, p) => n + p[k], 0); assert.equal(T.orders, sum('orders')); assert.ok(Math.abs(T.cost - sum('cost')) <= 6 && Math.abs(T.sales - sum('sales')) <= 6); assert.equal(T.goal.target, 5 * 350e6); assert.ok(Math.abs(T.goal.sales - b.people.reduce((n, p) => n + p.goal.sales, 0)) < 1);
+  const n = b.notes.join(); assert.ok(!n.includes('Tomsk')); assert.ok(n.includes('New_York')); assert.equal(w.board(day, day, 1).team, null);
+});
+test('bản mới tự lấy dữ liệu bản cũ nằm cạnh, kể cả giải nén lồng hai lớp; không đè dữ liệu đang có', async () => {
+  const { mkdirSync, rmSync, writeFileSync, readFileSync, mkdtempSync } = await import('node:fs'), { adopt } = await import('../src/adopt.mjs'), base = mkdtempSync('/tmp/adopt-'), old = base + '/BBG-Nhan-Su-v1.0/BBG-Nhan-Su-v1.0', neu = base + '/BBG-Nhan-Su-v1.3/BBG-Nhan-Su-v1.3';
+  mkdirSync(old + '/du-lieu', { recursive: true }); mkdirSync(neu, { recursive: true }); assert.equal(adopt(neu), null); writeFileSync(old + '/du-lieu/khoa-bi-mat', 'k1'); const s = openStore(old + '/du-lieu/bbg-nhan-su.db'); assert.equal(adopt(neu), null);
+  s.run("INSERT INTO users(name,pw,role) VALUES('chu','x','owner')"); s.run("INSERT INTO staff(name) VALUES('Lan')"); assert.equal(adopt(neu), old); const n = openStore(neu + '/du-lieu/bbg-nhan-su.db'); assert.equal(n.one('SELECT name FROM staff').name, 'Lan'); assert.equal(readFileSync(neu + '/du-lieu/khoa-bi-mat', 'utf8'), 'k1'); assert.equal(adopt(neu), null); assert.equal(s.one('SELECT name FROM staff').name, 'Lan'); n.close(); s.close(); rmSync(base, { recursive: true });
+});
+test('Thảo: tài khoản đang nối không có đơn, đơn nằm ở tài khoản trùng tên không còn trong danh sách nhân viên', async t => {
+  const w = world(); w.f.thao = true; w.store.run("INSERT INTO staff(name,pos_id,keywords) VALUES('Thu Thảo',?,'thao')", id(71)); await w.puller.pull(); const p = () => w.board().people.find(x => x.name === 'Thu Thảo'); assert.equal(p().orders, 4); assert.ok(p().sales > 0 && p().goal.sales === p().sales * 10);
+  const c = w.puller.crewList().list.filter(x => x.name === 'THAO MKT BBG'); assert.deepEqual(c.map(x => [x.id, x.orders, x.same]), [[id(71), 40, 2]]);
+  w.store.run("INSERT INTO staff(name,pos_id) VALUES('Người khác',?)", id(77)); assert.equal(p().orders, 0); assert.equal(w.board().people.find(x => x.name === 'Người khác').orders, 4); assert.equal(w.board().team.orders, w.board().people.reduce((n, x) => n + x.orders, 0));
+});
+test('nâng từ v1.3: số cũ còn hiện, đơn được đọc lại để lấy tên marketer', async () => {
+  const w = world(); await w.puller.pull(); assert.ok(w.store.all('SELECT * FROM makers').length > 5); w.store.db.exec("DELETE FROM makers; UPDATE pulls SET ok_at=1 WHERE source='pos'"); assert.equal(w.board('2026-12-01', day).pos_gap, 0); w.f.calls.length = 0; await w.puller.pull(); assert.equal(new Set(w.f.calls.filter(u => u.pathname.endsWith('/orders')).map(u => u.searchParams.get('startDateTime'))).size, w.store.all("SELECT * FROM pulls WHERE source='pos'").length); assert.ok(w.store.all('SELECT * FROM makers').length > 5);
+});
+test('camp của từng người: đang chạy trước, chưa rõ giữa, tắt cuối; mỗi nhóm chi nhiều trước', async () => {
+  const w = world(); await w.puller.pull(); const base = w.f.camps[0]; for (const [i, on, cost] of [[1, 0, 9e9], [2, 1, 5], [3, null, 7e9], [4, 1, 8e8]]) { w.store.run('INSERT INTO camps VALUES(?,?,?,?)', '99999' + i, base.acc, 'lan them ' + i, on); w.store.run('INSERT INTO spend VALUES(?,?,?,?,1,1,1)', day, '99999' + i, base.acc, cost); }
+  const c = w.board().people.find(p => p.name === 'Lan').camps, g = c.map(x => x.running ? 0 : x.running == null ? 1 : 2); assert.deepEqual(g, [...g].sort()); assert.equal(c[0].name, 'lan them 4'); assert.equal(c.find(x => x.running === false).name, 'lan them 1'); for (const k of [0, 1, 2]) { const l = c.filter((_, i) => g[i] === k).map(x => x.cost); assert.deepEqual(l, [...l].sort((a, b) => b - a)); }
+});
+test('mục tiêu: chỉ chủ sửa; trống thì lấy KPI; tổng đội và CP/DS theo tỷ trọng; chia đều theo ngày', async t => {
+  const w = world(), { call } = await serve(t, w); await w.puller.pull(); const boss = (await call('/api/setup', { name: 'chu', password: 'mat-khau-dai-1' })).cookie; await call('/api/user', { name: 'lan', password: 'mat-khau-dai-2', role: 'staff', staff_id: 1 }, boss); await call('/api/user', { name: 'xem', password: 'mat-khau-dai-3', role: 'all' }, boss);
+  const lan = (await call('/api/login', { name: 'lan', password: 'mat-khau-dai-2' })).cookie, xem = (await call('/api/login', { name: 'xem', password: 'mat-khau-dai-3' })).cookie, set = (ck, rows, month = '2026-12') => call('/api/targets', { month, rows }, ck), b = async (q = '') => (await call('/api/board?brief=1' + q, null, boss)).json;
+  for (const ck of [lan, xem]) assert.equal((await set(ck, [{ id: 1, sales: 500e6, ratio: 25 }])).status, 403); assert.equal((await set(boss, [{ id: 2, sales: 5, ratio: 25 }])).status, 400); assert.equal((await set(boss, [{ id: 1, sales: 500e6, ratio: 25 }, { id: 2, sales: null, ratio: 20 }])).status, 200); await set(boss, [{ id: 1, sales: 300e6, ratio: 25 }], '2026-11');
+  const d = await b(), g = (x, n) => x.people.find(p => p.name === n).goal, near = (a, z) => assert.ok(Math.abs(a - z) < 1, `${a} ${z}`); assert.equal(g(d, 'Lan').target, 500e6); assert.equal(g(d, 'Lan').cp, 25); assert.equal(g(d, 'Bình').target, 350e6); assert.equal(g(d, 'Bình').cp, 20); assert.equal(d.team.goal.target, 2250e6); assert.ok(Math.abs(d.team.goal.cp - (500 * 25 + 350 * 20 + 4 * 350 * 35) / 2250) < 1e-9);
+  near(g(d, 'Lan').part, 500e6 / 31); near(d.team.goal.part, 2250e6 / 31); near(g(await b('&from=2026-12-01&to=2026-12-07'), 'Lan').part, 500e6 * 7 / 31); near(g(await b('&from=2026-11-29&to=2026-12-02'), 'Lan').part, 300e6 * 2 / 30 + 500e6 * 2 / 31);
+  const own = (await call('/api/targets', null, lan)).json; assert.deepEqual(own.rows.map(r => r.name), ['Lan']); assert.equal(own.can, false); assert.equal((await call('/api/targets', null, xem)).json.can, false); assert.equal((await call('/api/targets', null, boss)).json.can, true); for (const p of ['/api/token', '/api/limits', '/api/staff', '/api/pos', '/api/accounts/edit']) assert.equal((await call(p, {}, xem)).status, 403);
+  await set(boss, [{ id: 1, sales: null, ratio: null }]); assert.equal(g(await b(), 'Lan').target, 350e6);
+});
+test('thứ tự tên: xếp sẵn theo danh sách của đội, sửa được, người chưa có số đứng cuối', async t => {
+  const w = world({ setup: false }), s = w.store; for (const n of ['Danh kiệt', 'Phạn Hiền', 'Người mới', 'Thu Thảo', 'Dương Chung', 'Xuân Chính', 'Tuấn Anh']) s.run('INSERT INTO staff(name) VALUES(?)', n); seedOrder(s); const names = () => w.board().people.map(p => p.name);
+  assert.deepEqual(names(), ['Tuấn Anh', 'Xuân Chính', 'Dương Chung', 'Danh kiệt', 'Thu Thảo', 'Phạn Hiền', 'Người mới']); const { call } = await serve(t, w), ck = (await call('/api/setup', { name: 'chu', password: 'mat-khau-dai-1' })).cookie, last = s.one("SELECT id FROM staff WHERE name='Người mới'").id;
+  await call('/api/staff', { id: last, name: 'Người mới', ord: 1, active: true }, ck); s.run("UPDATE staff SET ord=9 WHERE name='Tuấn Anh'"); seedOrder(s); assert.equal(names()[0], 'Người mới'); assert.equal(names().at(-1), 'Tuấn Anh'); assert.equal((await call('/api/targets', null, ck)).json.rows[0].name, 'Người mới');
+});
+test('trần 28%: mặc định, đổi mức cũ đúng một lần, sau đó chủ sửa được', () => {
+  const s = openStore(':memory:'); assert.deepEqual([s.limits().max, s.limits().warn], [28, 25]); s.set('limits', { max: 35, warn: 28, goal: 7e8 }); capTo28(s); assert.deepEqual([s.limits().max, s.limits().warn, s.limits().goal], [28, 25, 7e8]); s.set('limits', { max: 30, warn: 26 }); capTo28(s); assert.equal(s.limits().max, 30);
+});
+test('camp sai tên: nêu đúng lỗi và đúng tài khoản quảng cáo; nhân viên không thấy', async () => {
+  const f = nameFault([{ name: 'Danh Kiệt', keywords: 'kiet', active: 1 }, { name: 'Thảo', keywords: 'thao', active: 1 }, { name: 'Cũ', keywords: 'cu ly', active: 0 }]); assert.equal(f('THAO KIET 28/12').type, 'many'); assert.deepEqual(f('KIET28/12 MIMI'), { type: 'near', who: ['Danh Kiệt'], keys: ['kiet'] }); assert.equal(f('cu ly 1').type, 'left'); assert.equal(f('test moi').type, 'none');
+  const w = world(); await w.puller.pull(); const b = w.board(), c = b.loose[0]; assert.deepEqual([c.name, c.account, c.account_id, c.why.type], ['test moi khong ten', 'BBG 01', '100001', 'none']); assert.equal(b.words.length, 6); const one = w.board(day, day, 1); assert.equal(one.loose.length + one.words.length, 0);
+});

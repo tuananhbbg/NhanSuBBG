@@ -1,0 +1,29 @@
+BBG NHÂN SỰ v1.9
+
+CẬP NHẬT TỪ BẢN TRƯỚC
+1. Giải nén file ZIP vào cùng chỗ với thư mục bản cũ. Không cần chép đè gì.
+2. Đóng cửa sổ đen của bản cũ.
+3. Bấm đúp CHAY-BBG-NHAN-SU.bat trong thư mục mới. BBG tự lấy token, cài đặt và số liệu từ bản cũ.
+Chạy ổn rồi thì có thể xóa thư mục bản cũ. Từ v1.0 lên, BBG đọc lại đơn từ đầu tháng nên lần đầu mất nhiều phút.
+
+DOANH SỐ
+Là đơn TẠO trong ngày trên POSCake, tại kho đang tính, có gắn marketer. Không tính đơn đã hủy hoặc đã xóa
+(bật tính đơn hủy ở mục KPI). Đơn hoàn vẫn tính.
+
+CÀI LẦN ĐẦU
+1. Chuột phải file ZIP, chọn Extract All, giải nén ra thư mục mới (không đè lên BBG cũ).
+2. Muốn khỏi nhập lại token, key và nhân sự: tắt BBG cũ, rồi SAO CHÉP (không cắt) file .env và
+   thư mục data-live từ BBG cũ vào thư mục này trước khi mở lần đầu. Bỏ qua bước này nếu muốn nhập mới.
+3. Bấm đúp CHAY-BBG-NHAN-SU.bat. Web mở ở http://localhost:8092
+4. Đã chép dữ liệu cũ: đăng nhập bằng tài khoản BBG cũ. Nhập mới: tạo tài khoản, rồi làm lần lượt các mục Token Meta, Tài khoản quảng cáo, POSCake, Nhân sự.
+Nhập xong có thể xóa .env và data-live trong thư mục này. Bản gốc ở BBG cũ vẫn còn nguyên.
+
+KPI VÀ MỨC BÁO ĐỘNG (sửa được ở mục KPI)
+Đỏ: CPQC vượt 28% doanh số, hoặc đã chi từ 300.000đ mà chưa có đơn.
+Vàng: trên 25% đến 28%. Trước 12 giờ trưa, chi mà chưa có đơn chỉ báo vàng.
+
+CẦN NHỚ
+- Giữ cửa sổ đen mở. Đóng là web dừng.
+- Không gửi thư mục du-lieu cho ai: trong đó có token, key đã mã hóa và cả khóa để mở.
+- Web chỉ đọc Meta và POSCake, không sửa camp hay đơn.
+- Xem thử bằng số giả: mở cửa sổ lệnh trong thư mục này, gõ npm run mock.
