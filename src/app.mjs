@@ -87,7 +87,17 @@ export function createApp({ store, key, puller, fetcher = fetch, clock = Date.no
     '/api/user': [3, b => { need(['all', 'staff'].includes(b.role), 'Chọn quyền xem.'); const n = text(b.name, 'tên đăng nhập', 40); need(!one('SELECT 1 FROM users WHERE name=?', n), 'Tên đăng nhập đã có.'); run('INSERT INTO users(name,pw,role,staff_id) VALUES(?,?,?,?)', n, hash(password(b.password)), b.role, b.role === 'staff' ? staffId(b.staff_id) : null); }],
     '/api/user/drop': [3, b => { need(one("SELECT 1 FROM users WHERE id=? AND role<>'owner'", b.id), 'Không xóa được chủ sở hữu.'); run('DELETE FROM users WHERE id=?', b.id); }],
   };
-  const home = ip => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip), local = req => home(req.socket.remoteAddress) && home(req.socket.localAddress) && !req.headers['x-forwarded-for'];
+  const home = ip => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
+  // Cho phép thao tác quản trị qua reverse proxy chỉ khi proxy đã gắn bí mật riêng
+  // và xác nhận yêu cầu đi qua HTTPS. Không tin X-Forwarded-* đơn lẻ từ client.
+  const local = req => {
+    const direct = home(req.socket.remoteAddress) && home(req.socket.localAddress) && !req.headers['x-forwarded-for'];
+    const proxied = !!process.env.BBG_PROXY_SECRET
+      && req.headers['x-bbg-trusted-proxy'] === process.env.BBG_PROXY_SECRET
+      && req.headers['x-forwarded-proto'] === 'https'
+      && typeof req.headers['x-forwarded-for'] === 'string';
+    return direct || proxied;
+  };
   function login(b, req) {
     const far = phone?.isOnline(via(req)), k = far ? 'xa:' + String(req.headers['cf-connecting-ip'] ?? '').slice(0, 64) : req.socket.remoteAddress, t = tries.get(k) ?? { n: 0, at: 0 }; if (clock() - t.at > 15 * 60e3) t.n = 0; need(t.n < 8, 'Sai quá nhiều lần. Chờ 15 phút rồi thử lại.', 429); t.n++; t.at = clock(); tries.set(k, t);
     const u = one('SELECT * FROM users WHERE name=?', String(b.name ?? '')), ok = verify(String(b.password ?? '').slice(0, 200), u?.pw ?? dummy); need(u && ok, 'Sai tên đăng nhập hoặc mật khẩu.', 401); tries.delete(k); return enter(u.id, req);
