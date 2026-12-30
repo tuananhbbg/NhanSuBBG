@@ -1,0 +1,18 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.vps.example
+
+# Persistent application data (never commit)
+du-lieu/
+data-live/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Dependencies and logs
+node_modules/
+npm-debug.log*
+.DS_Store
