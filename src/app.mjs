@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { buildBoard, targets } from './board.mjs';
 import { qr } from './qr.mjs';
-import { Fault, TEXT, metaAccounts, posPeople, posStores } from './sources.mjs';
+import { Fault, TEXT, metaAccounts, posOrders, posPeople, posStores } from './sources.mjs';
 import { clean, dayOf, daysBetween, hash, isDay, lock, plain, sha, ticket, verify } from './util.mjs';
 
 const WEB = new URL('../web/', import.meta.url), FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
@@ -38,6 +38,34 @@ export function createApp({ store, key, puller, fetcher = fetch, clock = Date.no
       const today = dayOf(clock()), from = q.get('from') ?? today, to = q.get('to') ?? today; need(isDay(from) && isDay(to) && from <= to && to <= today && daysBetween(from, to).length <= 31, 'Chọn khoảng ngày hợp lệ, tối đa 31 ngày.');
       const b = buildBoard(store, { from, to, now: clock(), only: u.role === 'staff' ? u.staff_id ?? -1 : null }); if (q.has('brief')) { for (const p of b.people) p.camps = []; b.loose = []; }
       return { ...b, pulled: puller.last(), busy: puller.busy() };
+    }],
+    '/api/pos-live': [3, async q => {
+      const today = dayOf(clock()), from = q.get('from') ?? today, to = q.get('to') ?? today;
+      need(isDay(from) && isDay(to) && from <= to && to <= today && daysBetween(from, to).length <= 7, 'Chọn khoảng ngày hợp lệ, tối đa 7 ngày.');
+      let cred; try { cred = puller.cred(); } catch (e) {
+        if (e.code === 'missing_key') return { configured: false, message: TEXT.missing_key, from, to, fetched_at: clock(), store: null, totals: null, rows: [] };
+        throw new No(TEXT[e.code] ?? 'Chưa cấu hình POSCake.');
+      }
+      const selected = get('store'), warehouse = selected?.id && selected.id !== 'all' ? selected.id : null, details = [];
+      for (const day of daysBetween(from, to)) {
+        const list = await source(posOrders(fetcher, cred, { day, store: warehouse }));
+        for (const row of list) details.push({ day, ...row });
+      }
+      const people = new Map();
+      for (const row of details) {
+        const id = row.id || 'unknown', p = people.get(id) ?? { id, name: row.name || id, orders: 0, valid_orders: 0, cancelled: 0, no_store: 0, other_currency: 0, sales_thb: 0 };
+        p.orders += row.orders;
+        if (row.kind === 'ok') { p.valid_orders += row.orders; p.sales_thb += row.thb; }
+        else if (row.kind === 'cancel') p.cancelled += row.orders;
+        else if (row.kind === 'nostore') p.no_store += row.orders;
+        else if (row.kind === 'other') p.other_currency += row.orders;
+        people.set(id, p);
+      }
+      const rows = [...people.values()].sort((a, b) => b.sales_thb - a.sales_thb || b.valid_orders - a.valid_orders || a.name.localeCompare(b.name, 'vi'));
+      const totals = rows.reduce((t, p) => {
+        t.orders += p.orders; t.valid_orders += p.valid_orders; t.cancelled += p.cancelled; t.no_store += p.no_store; t.other_currency += p.other_currency; t.sales_thb += p.sales_thb; return t;
+      }, { orders: 0, valid_orders: 0, cancelled: 0, no_store: 0, other_currency: 0, sales_thb: 0 });
+      return { configured: true, from, to, store: selected?.name ?? 'Tất cả kho', fetched_at: clock(), totals, rows };
     }],
     '/api/targets': [1, (q, u) => {
       const month = aMonth(q.get('month') ?? dayOf(clock()).slice(0, 7)), plan = targets(store, month), rows = all('SELECT id,name FROM staff WHERE active=1 ORDER BY ord IS NULL, ord, name').filter(s => u.role !== 'staff' || s.id === u.staff_id);

@@ -5,7 +5,7 @@ const t = (s, ...v) => new Raw(s.reduce((o, x, i) => o + esc(v[i - 1]) + x));
 const $ = (q, el = document) => el.querySelector(q), app = $('#app');
 const nf = (v, d = 0) => v == null ? '—' : v.toLocaleString('vi-VN', { maximumFractionDigits: d }), dong = v => v == null ? '—' : nf(Math.round(v)) + 'đ', pc = v => v == null ? '—' : nf(v, 1) + '%', short = v => Math.abs(v) >= 1e9 ? nf(v / 1e9, 2) + ' tỷ' : Math.abs(v) >= 1e6 ? nf(v / 1e6, 1) + ' triệu' : dong(v);
 const date = d => d.split('-').reverse().join('/'), move = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-let me = null, today = '', view = { key: 'today', from: '', to: '' }, board = null, week = null, month = null, weekNo = 0, aim = null, aimMonth = '', conf = null, opened = new Set(), wide = new Map(), shown = new Set(), look = { on: false, who: null, n: 20 }, alert = null, alarmed = null, seq = 0;
+let me = null, today = '', view = { key: 'today', from: '', to: '' }, board = null, week = null, month = null, weekNo = 0, aim = null, aimMonth = '', conf = null, opened = new Set(), wide = new Map(), shown = new Set(), look = { on: false, who: null, n: 20 }, alert = null, alarmed = null, seq = 0, liveRange = { from: '', to: '' };
 
 async function api(path, body) {
   let r; try { r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); } catch { throw Error('Không kết nối được BBG. Kiểm tra cửa sổ BBG trên máy tính còn mở không.'); }
@@ -17,8 +17,8 @@ function gate(first) {
   app.innerHTML = t`<div class="gate"><img src="/icon.svg" alt=""><h1>${first ? 'Tạo tài khoản chủ' : 'Đăng nhập BBG'}</h1>${first ? t`<p>Tự đặt tên và mật khẩu. Tài khoản này xem được tất cả và sửa cài đặt.</p><p>Đã dùng bản trước? Đừng tạo mới: đóng cửa sổ đen, chép thư mục <b>du-lieu</b> của bản cũ đè vào thư mục này rồi mở lại.</p>` : ''}<form data-do="${first ? 'setup' : 'login'}"><label>Tên đăng nhập<input name="name" autocomplete="username" required maxlength="40"></label><label>Mật khẩu${first ? ' (từ 10 ký tự)' : ''}<input name="password" type="password" autocomplete="${first ? 'new-password' : 'current-password'}" required ${first ? 'minlength=10' : ''}></label><button class="btn main">${first ? 'Tạo tài khoản' : 'Đăng nhập'}</button></form></div>`.s;
 }
 // Menu dọc: mỗi đầu mục là một trang.
-const ICON = { dienthoai: 'M7 3h10v18H7zM11 18h2', muctieu: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01', bang: 'M4 5h16M4 12h11M4 19h7', camp: 'M4 10v4h4l7 4V6l-7 4zM18 9v6', token: 'M8 15a4 4 0 1 1 3.5-6H20v4h-3v3h-3v-3h-2.5A4 4 0 0 1 8 15z', taikhoan: 'M4 7h16v11H4zM4 11h16', pos: 'M4 9l2-4h12l2 4v10H4zM4 9h16', nhansu: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19c0-4 12-4 12 0M16 6a3 3 0 0 1 0 5M18 14c2 .6 3 2 3 5', kpi: 'M5 19V11M12 19V5M19 19v-6', nguoixem: 'M12 4l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V7z', matkhau: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3' };
-const MENU = [['Theo dõi', [['bang', 'Bảng nhân sự'], ['muctieu', 'Mục tiêu'], ['camp', 'Camp chưa rõ của ai', 'all']]], ['Cài đặt', [['kpi', 'KPI', 'owner'], ['nhansu', 'Nhân sự', 'owner'], ['taikhoan', 'Tài khoản quảng cáo', 'owner'], ['token', 'Token Meta', 'owner'], ['pos', 'POSCake', 'owner']]], ['Người dùng', [['dienthoai', 'Xem trên điện thoại', 'pc'], ['nguoixem', 'Người được xem', 'owner'], ['matkhau', 'Đổi mật khẩu']]]];
+const ICON = { dienthoai: 'M7 3h10v18H7zM11 18h2', muctieu: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01', bang: 'M4 5h16M4 12h11M4 19h7', camp: 'M4 10v4h4l7 4V6l-7 4zM18 9v6', token: 'M8 15a4 4 0 1 1 3.5-6H20v4h-3v3h-3v-3h-2.5A4 4 0 0 1 8 15z', taikhoan: 'M4 7h16v11H4zM4 11h16', pos: 'M4 9l2-4h12l2 4v10H4zM4 9h16', poslive: 'M3 4h18v16H3zM7 8h10M7 12h10M7 16h6', nhansu: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19c0-4 12-4 12 0M16 6a3 3 0 0 1 0 5M18 14c2 .6 3 2 3 5', kpi: 'M5 19V11M12 19V5M19 19v-6', nguoixem: 'M12 4l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V7z', matkhau: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3' };
+const MENU = [['Theo dõi', [['bang', 'Bảng nhân sự'], ['poslive', 'POSCake trực tiếp', 'owner'], ['muctieu', 'Mục tiêu'], ['camp', 'Camp chưa rõ của ai', 'all']]], ['Cài đặt', [['kpi', 'KPI', 'owner'], ['nhansu', 'Nhân sự', 'owner'], ['taikhoan', 'Tài khoản quảng cáo', 'owner'], ['token', 'Token Meta', 'owner'], ['pos', 'POSCake', 'owner']]], ['Người dùng', [['dienthoai', 'Xem trên điện thoại', 'pc'], ['nguoixem', 'Người được xem', 'owner'], ['matkhau', 'Đổi mật khẩu']]]];
 const PC = new Set(['token', 'pos', 'nguoixem']); let onPc = true;
 const may = need => need === 'pc' ? me?.role === 'owner' && onPc : !need || me?.role === 'owner' || need === 'all' && me?.role === 'all', page = () => { const h = location.hash.slice(1); return MENU.some(g => g[1].some(x => x[0] === h && may(x[2]) && (onPc || !PC.has(h)))) ? h : 'bang'; };
 // Phần camp mở ra luôn vừa khung nhìn, dù bảng bên ngoài rộng hơn.
@@ -183,10 +183,41 @@ function drawConf() {
 
 const drawPass = () => frame(t`<section class="set"><h1>Đổi mật khẩu</h1><form class="fields" data-do="password"><label>Mật khẩu hiện tại của bạn<input name="old" type="password" required autocomplete="current-password"></label><label>Mật khẩu mới<input name="next" type="password" minlength="10" required autocomplete="new-password"></label><button class="btn">Đổi mật khẩu</button></form></section>`);
 
+// Hiển thị số liệu gọi trực tiếp từ POSCake API; dòng đơn chỉ xử lý trong bộ nhớ của Backend.
+function drawPosLive(data) {
+  const baht = v => v == null ? '—' : nf(v, 2) + ' ฿';
+  const stamp = data.fetched_at ? new Date(data.fetched_at).toLocaleString('vi-VN') : '—';
+  frame(t`<section class="set">
+    <div class="head"><div><h1>POSCake trực tiếp</h1><p>Đọc dữ liệu trực tiếp từ API POSCake. Kho: <b>${data.store ?? 'Chưa chọn'}</b>.</p></div><span class="stamp">Cập nhật ${stamp} <button class="btn" data-act="posrefresh">Đọc lại ngay</button></span></div>
+    <form class="fields" data-do="poslive">
+      <label>Từ ngày<input type="date" name="from" value="${data.from}" max="${today}" required></label>
+      <label>Đến ngày<input type="date" name="to" value="${data.to}" max="${today}" required></label>
+      <button class="btn main">Lấy dữ liệu API</button>
+    </form>
+    ${!data.configured ? t`<div class="notes"><b>Chưa kết nối POSCake.</b><p>Anh vào <a href="#pos">Cài đặt POSCake</a>, nhập Shop ID và API Key có quyền đọc, rồi quay lại trang này.</p></div>` : t`
+      <div class="kpis">
+        <div><span>ĐƠN HỢP LỆ</span><b>${nf(data.totals.valid_orders)}</b><small>Đơn được tính doanh số</small></div>
+        <div><span>DOANH SỐ POSCAKE</span><b>${baht(data.totals.sales_thb)}</b><small>Tiền baht trước quy đổi</small></div>
+        <div><span>ĐƠN HỦY</span><b>${nf(data.totals.cancelled)}</b><small>Tách riêng, không cộng doanh số</small></div>
+        <div><span>ĐƠN CẦN KIỂM TRA</span><b>${nf(data.totals.no_store + data.totals.other_currency)}</b><small>Chưa chọn kho hoặc ngoại tệ</small></div>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>NGƯỜI BÁN / MARKETER</th><th>TỔNG ĐƠN</th><th>ĐƠN HỢP LỆ</th><th>DOANH SỐ</th><th>ĐƠN HỦY</th><th>CHƯA CHỌN KHO</th><th>NGOẠI TỆ</th></tr></thead>
+        <tbody>${data.rows.length ? data.rows.map(r => t`<tr><td><b>${r.name}</b><small>${r.id}</small></td><td>${nf(r.orders)}</td><td>${nf(r.valid_orders)}</td><td>${baht(r.sales_thb)}</td><td>${nf(r.cancelled)}</td><td>${nf(r.no_store)}</td><td>${nf(r.other_currency)}</td></tr>`) : t`<tr><td colspan="7">Không có đơn hàng phù hợp trong khoảng ngày này.</td></tr>`}</tbody>
+      </table></div>
+      <p class="foot">Dữ liệu được gọi mới từ POSCake mỗi lần mở hoặc bấm tải lại. BBG chỉ tổng hợp theo người bán; không đưa tên, số điện thoại hoặc địa chỉ khách hàng lên màn hình này.</p>
+    `}
+  </section>`);
+}
+
 async function show() {
   if (!me) return; const n = ++seq;
   try {
-    if (page() === 'matkhau') drawPass(); else if (page() === 'dienthoai') await showPhone(n); else if (page() === 'muctieu') { const a = await api('/api/targets' + (aimMonth ? '?month=' + aimMonth : '')); if (n === seq) { aim = a; drawAim(); } } else if (!BOARD.has(page())) { const c = await api('/api/setup-data'); if (n === seq) { conf = c; drawConf(); } }
+    if (page() === 'poslive') {
+      const from = liveRange.from || today, to = liveRange.to || today;
+      const data = await api(`/api/pos-live?from=${from}&to=${to}`);
+      if (n === seq) drawPosLive(data);
+    } else if (page() === 'matkhau') drawPass(); else if (page() === 'dienthoai') await showPhone(n); else if (page() === 'muctieu') { const a = await api('/api/targets' + (aimMonth ? '?month=' + aimMonth : '')); if (n === seq) { aim = a; drawAim(); } } else if (!BOARD.has(page())) { const c = await api('/api/setup-data'); if (n === seq) { conf = c; drawConf(); } }
     else { const [from, to] = dates(), m = to.slice(0, 7), end = z => z < today ? z : today, w = weekSpan(m, weekNo && weekSpan(m, weekNo)[0] <= today ? weekNo : weekOf(to)), get = (a, z, x = '') => api(`/api/board?from=${a}&to=${z}${x}`), full = page() === 'bang';
       const [b, wk, mo] = await Promise.all([get(from, to), full && get(w[0], end(w[1]), '&brief=1'), full && get(m + '-01', end(`${m}-${lastDay(m)}`), '&brief=1')]); if (n === seq) { board = b; if (full) { week = wk; month = mo; } draw(); ring(); } }
   } catch (e) { if (n === seq && me) say(e.message, true); }
@@ -240,6 +271,11 @@ function sift() {
 document.addEventListener('input', ev => { if (ev.target.closest('#found')) sift(); });
 
 const DO = {
+  poslive: async f => {
+    if (!f.from || !f.to || f.from > f.to) throw Error('Chọn khoảng ngày hợp lệ.');
+    if ((Date.parse(f.to) - Date.parse(f.from)) / 864e5 >= 7) throw Error('Mỗi lần chỉ đọc tối đa 7 ngày.');
+    liveRange = { from: f.from, to: f.to }; await show();
+  },
   aim: async () => { await api('/api/targets', { month: aim.month, rows: aimRows() }); await show(); return 'Đã lưu mục tiêu.'; },
   setup: async f => { await api('/api/setup', f); location.hash = '#token'; await boot(); }, login: async f => { await api('/api/login', f); alarmed = null; await boot(); },
   range: async f => { if (f.from > f.to) throw Error('Ngày đầu phải trước ngày cuối.'); view = { key: 'custom', from: f.from, to: f.to }; await show(); },
@@ -255,6 +291,7 @@ const DO = {
   password: async f => { await api('/api/password', f); await show(); return 'Đã đổi mật khẩu.'; },
 };
 const ACT = {
+  posrefresh: async () => { await show(); },
   phone: async b => { b.disabled = true; try { const s = await api('/api/phone', { [b.dataset.k]: !!b.dataset.on }); await showPhone(seq, s); } finally { b.disabled = false; } }, copy: async b => { await navigator.clipboard.writeText(b.dataset.url); say('Đã chép đường dẫn.'); },
   look: () => { look = { on: !look.on, who: null, n: STEP }; draw(); $('.chips [data-act=look]')?.focus({ preventScroll: true }); }, lookwho: b => { look = { ...look, who: +b.dataset.id || null, n: STEP }; draw(); }, lookmore: b => { look.n = +b.dataset.n; draw(); },
   alert: b => { const id = +b.dataset.id; alert = alert === id ? null : id; draw(); $(`[data-act=alert][data-id="${id}"]`)?.focus({ preventScroll: true }); },
