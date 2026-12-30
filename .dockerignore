@@ -1,0 +1,14 @@
+.git
+.github
+.env
+.env.*
+!.env.vps.example
+node_modules
+du-lieu
+data-live
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+npm-debug.log*

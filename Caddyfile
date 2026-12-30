@@ -1,0 +1,19 @@
+{
+    email {$ACME_EMAIL}
+}
+
+{$BBG_DOMAIN} {
+    encode zstd gzip
+
+    # Only accept API traffic carrying the secret injected by the Vercel proxy.
+    @untrusted not header X-BBG-Trusted-Proxy {$BBG_PROXY_SECRET}
+    respond @untrusted 403
+
+    reverse_proxy bbg:8092 {
+        # Preserve the original browser host/protocol/IP so the app can validate
+        # same-origin POST requests and apply per-visitor login throttling.
+        header_up X-Forwarded-Host {http.request.header.X-Forwarded-Host}
+        header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+        header_up X-Forwarded-For {http.request.header.X-Forwarded-For}
+    }
+}

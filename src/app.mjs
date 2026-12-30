@@ -87,9 +87,26 @@ export function createApp({ store, key, puller, fetcher = fetch, clock = Date.no
     '/api/user': [3, b => { need(['all', 'staff'].includes(b.role), 'Chọn quyền xem.'); const n = text(b.name, 'tên đăng nhập', 40); need(!one('SELECT 1 FROM users WHERE name=?', n), 'Tên đăng nhập đã có.'); run('INSERT INTO users(name,pw,role,staff_id) VALUES(?,?,?,?)', n, hash(password(b.password)), b.role, b.role === 'staff' ? staffId(b.staff_id) : null); }],
     '/api/user/drop': [3, b => { need(one("SELECT 1 FROM users WHERE id=? AND role<>'owner'", b.id), 'Không xóa được chủ sở hữu.'); run('DELETE FROM users WHERE id=?', b.id); }],
   };
-  const home = ip => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip), local = req => home(req.socket.remoteAddress) && home(req.socket.localAddress) && !req.headers['x-forwarded-for'];
+  const home = ip => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
+  // Cho phép thao tác quản trị qua reverse proxy chỉ khi proxy đã gắn bí mật riêng
+  // và xác nhận yêu cầu đi qua HTTPS. Không tin X-Forwarded-* đơn lẻ từ client.
+  const local = req => {
+    const direct = home(req.socket.remoteAddress) && home(req.socket.localAddress) && !req.headers['x-forwarded-for'];
+    const proxied = !!process.env.BBG_PROXY_SECRET
+      && req.headers['x-bbg-trusted-proxy'] === process.env.BBG_PROXY_SECRET
+      && req.headers['x-forwarded-proto'] === 'https'
+      && typeof req.headers['x-forwarded-for'] === 'string';
+    return direct || proxied;
+  };
   function login(b, req) {
-    const far = phone?.isOnline(via(req)), k = far ? 'xa:' + String(req.headers['cf-connecting-ip'] ?? '').slice(0, 64) : req.socket.remoteAddress, t = tries.get(k) ?? { n: 0, at: 0 }; if (clock() - t.at > 15 * 60e3) t.n = 0; need(t.n < 8, 'Sai quá nhiều lần. Chờ 15 phút rồi thử lại.', 429); t.n++; t.at = clock(); tries.set(k, t);
+    const far = phone?.isOnline(via(req));
+    const forwardedIp = local(req) && typeof req.headers['x-forwarded-for'] === 'string'
+      ? req.headers['x-forwarded-for'].split(',')[0].trim().slice(0, 64)
+      : '';
+    const peer = far
+      ? 'xa:' + String(req.headers['cf-connecting-ip'] ?? '').slice(0, 64)
+      : forwardedIp || req.socket.remoteAddress;
+    const k = peer || 'unknown', t = tries.get(k) ?? { n: 0, at: 0 }; if (clock() - t.at > 15 * 60e3) t.n = 0; need(t.n < 8, 'Sai quá nhiều lần. Chờ 15 phút rồi thử lại.', 429); t.n++; t.at = clock(); tries.set(k, t);
     const u = one('SELECT * FROM users WHERE name=?', String(b.name ?? '')), ok = verify(String(b.password ?? '').slice(0, 200), u?.pw ?? dummy); need(u && ok, 'Sai tên đăng nhập hoặc mật khẩu.', 401); tries.delete(k); return enter(u.id, req);
   }
   async function body(req) { let n = 0; const parts = []; for await (const c of req) { n += c.length; need(n <= 2e5, 'Dữ liệu quá lớn.', 413); parts.push(c); } try { const j = JSON.parse(Buffer.concat(parts)); if (j && typeof j === 'object' && !Array.isArray(j)) return j; } catch { /* báo bên dưới */ } throw new No('Dữ liệu không hợp lệ.'); }
@@ -103,7 +120,12 @@ export function createApp({ store, key, puller, fetcher = fetch, clock = Date.no
         const u = whoami(req); if (path === '/api/boot') return send(200, { version: VERSION, pc: onPc(req), setup: !hasOwner(), mock, today: dayOf(clock()), user: u && { name: u.name, role: u.role } });
         need(Object.hasOwn(GET, path), 'Không có trang này.', 404); need(u, 'Cần đăng nhập.', 401); need(LEVELS[u.role] >= GET[path][0], 'Tài khoản này không có quyền xem.', 403); need(onPc(req) || !PC_ONLY.has(path), 'Mục này chỉ mở được trên máy tính đang chạy BBG.', 403); return send(200, await GET[path][1](url.searchParams, u));
       }
-      need(req.method === 'POST', 'Không hỗ trợ.', 405); need(req.headers.origin === here && req.headers['content-type']?.startsWith('application/json'), 'Yêu cầu bị từ chối.', 403); const b = await body(req); let r;
+      need(req.method === 'POST', 'Không hỗ trợ.', 405);
+      const browserOrigin = local(req) && req.headers['x-forwarded-proto'] === 'https' && req.headers['x-forwarded-host']
+        ? 'https://' + String(req.headers['x-forwarded-host']).split(',')[0].trim()
+        : here;
+      need((req.headers.origin === here || req.headers.origin === browserOrigin) && req.headers['content-type']?.startsWith('application/json'), 'Yêu cầu bị từ chối.', 403);
+      const b = await body(req); let r;
       if (path === '/api/setup') { need(!hasOwner(), 'Đã có chủ sở hữu.', 409); need(onPc(req), 'Tạo tài khoản đầu tiên trên chính máy đang chạy BBG.', 403); r = enter(Number(run("INSERT INTO users(name,pw,role) VALUES(?,?,'owner')", text(b.name, 'tên đăng nhập', 40), hash(password(b.password))).lastInsertRowid), req); }
       else if (path === '/api/login') r = login(b, req);
       else { need(Object.hasOwn(POST, path), 'Không có thao tác này.', 404); const u = whoami(req); need(u, 'Cần đăng nhập.', 401); need(LEVELS[u.role] >= POST[path][0], 'Tài khoản này không có quyền.', 403); need(onPc(req) || !PC_ONLY.has(path), 'Mục này chỉ sửa được trên máy tính đang chạy BBG.', 403); r = await POST[path][1](b, u, req); }
