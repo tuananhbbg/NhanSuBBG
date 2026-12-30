@@ -222,7 +222,7 @@ function frontendOnly() {
       </div>
       <section class="card">
         <header><h2>Nhân viên</h2><span>Danh sách và chỉ số sẽ hiển thị sau khi kết nối dữ liệu</span></header>
-        <div class="scroll"><table class="staff"><thead><tr><th>NHÂN VIÊN</th><th>CP/DS</th><th>CPQC</th><th>DOANH SỐ</th><th>ĐƠN</th><th>DATA</th><th>GIÁ DATA</th><th>ĐÁNH GIÁ</th></tr></thead><tbody><tr><td colspan="8" class="mid" style="padding:48px 18px;white-space:normal"><b>Chưa có dữ liệu để hiển thị</b><small>Phần giao diện đã sẵn sàng; số liệu sẽ được lấy từ Backend BBG sau.</small></td></tr></tbody></table></div>
+        <div class="scroll"><table class="staff"><thead><tr><th>NHÂN VIÊN</th><th>CP/DS</th><th>CPQC</th><th>DOANH SỐ</th><th>ĐƠN</th><th>DATA</th><th>GIÁ DATA</th><th>ĐÁNH GIÁ</th></tr></thead><tbody><tr><td colspan="8" class="preview-empty"><b>Chưa có dữ liệu để hiển thị</b><small>Phần giao diện đã sẵn sàng; số liệu sẽ được lấy từ Backend BBG sau.</small></td></tr></tbody></table></div>
         <footer>Chế độ xem trước không sử dụng số liệu giả và không cho phép thao tác nghiệp vụ.</footer>
       </section>
     </main>
