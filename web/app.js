@@ -191,7 +191,44 @@ async function show() {
       const [b, wk, mo] = await Promise.all([get(from, to), full && get(w[0], end(w[1]), '&brief=1'), full && get(m + '-01', end(`${m}-${lastDay(m)}`), '&brief=1')]); if (n === seq) { board = b; if (full) { week = wk; month = mo; } draw(); ring(); } }
   } catch (e) { if (n === seq && me) say(e.message, true); }
 }
-async function boot() { try { const b = await api('/api/boot'); me = b.user; today = b.today; onPc = b.pc; frame.mock = b.mock; if (me) await show(); else gate(b.setup); } catch (e) { say(e.message, true); setTimeout(boot, 5000); } }
+function frontendOnly() {
+  app.innerHTML = t`<div class="shell">
+    <aside class="side on">
+      <div class="brand"><img src="/icon.svg" alt=""><span><strong>BBG</strong><small>NHÂN SỰ</small></span></div>
+      <nav>
+        <h2>THEO DÕI</h2>
+        <a aria-current="page" href="#"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/></svg>Bảng nhân sự</a>
+        <a aria-disabled="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Mục tiêu</a>
+        <a aria-disabled="true"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l7 4V6l-7 4zM18 9v6"/></svg>Camp chưa phân bổ</a>
+        <h2>ĐỘI NGŨ</h2>
+        <a aria-disabled="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 12-4 12 0M17 5a3 3 0 0 1 0 6M18 15c2 .5 3 2 3 5"/></svg>Nhân sự</a>
+        <a aria-disabled="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5"/></svg>Người dùng & quyền</a>
+        <h2>HỆ THỐNG</h2>
+        <a aria-disabled="true"><svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8"/></svg>Cài đặt kết nối</a>
+      </nav>
+      <div class="me"><span>Chế độ xem giao diện</span><span class="pill p-warn">Preview</span></div>
+    </aside>
+    <main>
+      <div class="head">
+        <div><h1>Bảng nhân sự BBG</h1><p>Giao diện quản trị nhân sự và hiệu quả marketing</p></div>
+        <div class="stamp"><span class="pill p-warn">CHƯA KẾT NỐI DỮ LIỆU</span></div>
+      </div>
+      <div class="notes"><b>Giao diện đã được triển khai.</b><ul><li>Đây là chế độ xem trước: chưa đăng nhập và chưa đọc dữ liệu nhân sự.</li><li>Backend, database và đồng bộ Meta/POSCake sẽ được kết nối ở giai đoạn tiếp theo.</li></ul></div>
+      <div class="when"><div class="tabs"><button aria-pressed="true" disabled>Hôm nay</button><button disabled>Hôm qua</button><button disabled>7 ngày</button><button disabled>Tháng này</button></div><span class="stamp">Bộ lọc ngày sẽ hoạt động khi kết nối Backend</span></div>
+      <div class="kpis">
+        <div><span>DOANH SỐ ĐỘI</span><b>—</b><small>Chờ kết nối dữ liệu POS</small></div>
+        <div><span>CHI PHÍ QUẢNG CÁO</span><b>—</b><small>Chờ kết nối Meta Ads</small></div>
+        <div><span>CPQC / DOANH SỐ</span><b>—</b><small>Chưa tính toán</small></div>
+      </div>
+      <section class="card">
+        <header><h2>Nhân viên</h2><span>Danh sách và chỉ số sẽ hiển thị sau khi kết nối dữ liệu</span></header>
+        <div class="scroll"><table class="staff"><thead><tr><th>NHÂN VIÊN</th><th>CP/DS</th><th>CPQC</th><th>DOANH SỐ</th><th>ĐƠN</th><th>DATA</th><th>GIÁ DATA</th><th>ĐÁNH GIÁ</th></tr></thead><tbody><tr><td colspan="8" class="mid" style="padding:48px 18px;white-space:normal"><b>Chưa có dữ liệu để hiển thị</b><small>Phần giao diện đã sẵn sàng; số liệu sẽ được lấy từ Backend BBG sau.</small></td></tr></tbody></table></div>
+        <footer>Chế độ xem trước không sử dụng số liệu giả và không cho phép thao tác nghiệp vụ.</footer>
+      </section>
+    </main>
+  </div>`.s;
+}
+async function boot() { try { const b = await api('/api/boot'); me = b.user; today = b.today; onPc = b.pc; frame.mock = b.mock; if (me) await show(); else gate(b.setup); } catch (e) { if (e.message.includes('BBG chưa kết nối Backend')) { frontendOnly(); return; } say(e.message, true); setTimeout(boot, 5000); } }
 
 // Lọc danh sách tài khoản: không phân biệt dấu, hoa thường; nhiều từ thì phải có đủ. Tài khoản đã tích vẫn giữ khi bị lọc ẩn.
 const fold = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase(), accRows = () => [...document.querySelectorAll('#found .pick label')];
