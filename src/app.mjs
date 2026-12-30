@@ -42,7 +42,10 @@ export function createApp({ store, key, puller, fetcher = fetch, clock = Date.no
     '/api/pos-live': [3, async q => {
       const today = dayOf(clock()), from = q.get('from') ?? today, to = q.get('to') ?? today;
       need(isDay(from) && isDay(to) && from <= to && to <= today && daysBetween(from, to).length <= 7, 'Chọn khoảng ngày hợp lệ, tối đa 7 ngày.');
-      let cred; try { cred = puller.cred(); } catch (e) { throw new No(TEXT[e.code] ?? 'Chưa cấu hình POSCake.'); }
+      let cred; try { cred = puller.cred(); } catch (e) {
+        if (e.code === 'missing_key') return { configured: false, message: TEXT.missing_key, from, to, fetched_at: clock(), store: null, totals: null, rows: [] };
+        throw new No(TEXT[e.code] ?? 'Chưa cấu hình POSCake.');
+      }
       const selected = get('store'), warehouse = selected?.id && selected.id !== 'all' ? selected.id : null, details = [];
       for (const day of daysBetween(from, to)) {
         const list = await source(posOrders(fetcher, cred, { day, store: warehouse }));
@@ -62,7 +65,7 @@ export function createApp({ store, key, puller, fetcher = fetch, clock = Date.no
       const totals = rows.reduce((t, p) => {
         t.orders += p.orders; t.valid_orders += p.valid_orders; t.cancelled += p.cancelled; t.no_store += p.no_store; t.other_currency += p.other_currency; t.sales_thb += p.sales_thb; return t;
       }, { orders: 0, valid_orders: 0, cancelled: 0, no_store: 0, other_currency: 0, sales_thb: 0 });
-      return { from, to, store: selected?.name ?? 'Tất cả kho', fetched_at: clock(), totals, rows };
+      return { configured: true, from, to, store: selected?.name ?? 'Tất cả kho', fetched_at: clock(), totals, rows };
     }],
     '/api/targets': [1, (q, u) => {
       const month = aMonth(q.get('month') ?? dayOf(clock()).slice(0, 7)), plan = targets(store, month), rows = all('SELECT id,name FROM staff WHERE active=1 ORDER BY ord IS NULL, ord, name').filter(s => u.role !== 'staff' || s.id === u.staff_id);
