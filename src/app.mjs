@@ -99,7 +99,14 @@ export function createApp({ store, key, puller, fetcher = fetch, clock = Date.no
     return direct || proxied;
   };
   function login(b, req) {
-    const far = phone?.isOnline(via(req)), k = far ? 'xa:' + String(req.headers['cf-connecting-ip'] ?? '').slice(0, 64) : req.socket.remoteAddress, t = tries.get(k) ?? { n: 0, at: 0 }; if (clock() - t.at > 15 * 60e3) t.n = 0; need(t.n < 8, 'Sai quá nhiều lần. Chờ 15 phút rồi thử lại.', 429); t.n++; t.at = clock(); tries.set(k, t);
+    const far = phone?.isOnline(via(req));
+    const forwardedIp = local(req) && typeof req.headers['x-forwarded-for'] === 'string'
+      ? req.headers['x-forwarded-for'].split(',')[0].trim().slice(0, 64)
+      : '';
+    const peer = far
+      ? 'xa:' + String(req.headers['cf-connecting-ip'] ?? '').slice(0, 64)
+      : forwardedIp || req.socket.remoteAddress;
+    const k = peer || 'unknown', t = tries.get(k) ?? { n: 0, at: 0 }; if (clock() - t.at > 15 * 60e3) t.n = 0; need(t.n < 8, 'Sai quá nhiều lần. Chờ 15 phút rồi thử lại.', 429); t.n++; t.at = clock(); tries.set(k, t);
     const u = one('SELECT * FROM users WHERE name=?', String(b.name ?? '')), ok = verify(String(b.password ?? '').slice(0, 200), u?.pw ?? dummy); need(u && ok, 'Sai tên đăng nhập hoặc mật khẩu.', 401); tries.delete(k); return enter(u.id, req);
   }
   async function body(req) { let n = 0; const parts = []; for await (const c of req) { n += c.length; need(n <= 2e5, 'Dữ liệu quá lớn.', 413); parts.push(c); } try { const j = JSON.parse(Buffer.concat(parts)); if (j && typeof j === 'object' && !Array.isArray(j)) return j; } catch { /* báo bên dưới */ } throw new No('Dữ liệu không hợp lệ.'); }
