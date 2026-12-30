@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { buildBoard, targets } from './board.mjs';
+import { qr } from './qr.mjs';
 import { Fault, TEXT, metaAccounts, posPeople, posStores } from './sources.mjs';
 import { clean, dayOf, daysBetween, hash, isDay, lock, plain, sha, ticket, verify } from './util.mjs';
 
@@ -10,13 +11,17 @@ class No extends Error { constructor(msg, status = 400) { super(msg); this.statu
 const need = (ok, msg, status) => { if (!ok) throw new No(msg, status); };
 const LEVELS = { staff: 1, all: 2, owner: 3 }, WEEK = 7 * 86400e3;
 
-export const VERSION = '1.9';
-export function createApp({ store, key, puller, fetcher = fetch, clock = Date.now, origin, mock = false, log = () => {} }) {
-  const { all, one, run, tx, get, set } = store, secure = origin.startsWith('https:'), name = secure ? '__Host-bbgns' : 'bbgns', tries = new Map(), dummy = hash('x');
+export const VERSION = '1.13';
+export function createApp({ store, key, puller, fetcher = fetch, clock = Date.now, origin, phone = null, mock = false, log = () => {} }) {
+  const { all, one, run, tx, get, set } = store, name = 'bbgns', tries = new Map(), dummy = hash('x');
   const hasOwner = () => !!one("SELECT 1 FROM users WHERE role='owner'");
   const whoami = req => { const t = (req.headers.cookie ?? '').split('; ').find(c => c.startsWith(name + '='))?.slice(name.length + 1); return t ? one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.until>?', sha(t), clock()) ?? null : null; };
-  const cookie = (v, age) => `${name}=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${secure ? '; Secure' : ''}`;
-  const enter = id => { const t = ticket(); run('INSERT INTO sessions VALUES(?,?,?)', sha(t), id, clock() + WEEK); return { headers: { 'Set-Cookie': cookie(t, WEEK / 1000) }, body: { ok: true } }; };
+  // Địa chỉ mà yêu cầu này đi vào: máy đang chạy BBG, Wi-Fi nội bộ hoặc đường dẫn từ xa. Lạ thì từ chối.
+  const via = req => [origin, ...(phone?.origins() ?? [])].find(o => new URL(o).host === req.headers.host), onPc = req => via(req) === origin && local(req);
+  // Mật khẩu, token, key và quyền xem chỉ đổi được trên máy tính, để lộ điện thoại cũng không mất.
+  const PC_ONLY = new Set(['/api/token', '/api/token/drop', '/api/accounts/find', '/api/pos', '/api/stores', '/api/store', '/api/user', '/api/user/drop', '/api/phone']);
+  const cookie = (v, age, req) => `${name}=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${via(req)?.startsWith('https:') ? '; Secure' : ''}`;
+  const enter = (id, req) => { const t = ticket(); run('INSERT INTO sessions VALUES(?,?,?)', sha(t), id, clock() + WEEK); return { headers: { 'Set-Cookie': cookie(t, WEEK / 1000, req) }, body: { ok: true } }; };
   const kick = () => { puller.pull(); };
   const source = async p => { try { return await p; } catch (e) { if (e instanceof Fault) throw new No(TEXT[e.code] ?? 'Nguồn báo lỗi.'); throw e; } };
   const text = (v, label, max = 80) => { const s = clean(v, max); need(s, `Nhập ${label}.`); return s; };
@@ -26,7 +31,9 @@ export function createApp({ store, key, puller, fetcher = fetch, clock = Date.no
 
   // Mục tiêu: chỉ tài khoản chủ sửa. Người khác chỉ xem, nhân viên chỉ thấy của mình.
   const aMonth = v => { need(/^20\d\d-(0[1-9]|1[0-2])$/.test(v ?? ''), 'Tháng không hợp lệ.'); return v; }, mayTarget = u => u.role === 'owner';
+  const phoneState = async () => { need(phone, 'Bản xem thử không mở được cho điện thoại.'); const s = await phone.status(), draw = u => ({ url: u, qr: qr(u) }); return { wifi: { ...s.wifi, urls: s.wifi.urls.map(draw) }, online: { ...s.online, url: s.online.url ? draw(s.online.url) : null }, viewers: all("SELECT name FROM users WHERE role<>'owner' ORDER BY id").map(x => x.name) }; };
   const GET = {
+    '/api/phone': [3, phoneState],
     '/api/board': [1, (q, u) => {
       const today = dayOf(clock()), from = q.get('from') ?? today, to = q.get('to') ?? today; need(isDay(from) && isDay(to) && from <= to && to <= today && daysBetween(from, to).length <= 31, 'Chọn khoảng ngày hợp lệ, tối đa 31 ngày.');
       const b = buildBoard(store, { from, to, now: clock(), only: u.role === 'staff' ? u.staff_id ?? -1 : null }); if (q.has('brief')) { for (const p of b.people) p.camps = []; b.loose = []; }
@@ -39,8 +46,9 @@ export function createApp({ store, key, puller, fetcher = fetch, clock = Date.no
     '/api/setup-data': [3, async () => { await puller.freshen(); const people = puller.crewList(), bad = get('pos') && one("SELECT error FROM pulls WHERE source='pos' AND error IS NOT NULL ORDER BY day DESC")?.error, at = get('store'); return { tokens: all('SELECT id,label,error FROM tokens').map(t => ({ ...t, error: TEXT[t.error] ?? null })), accounts: all('SELECT id,name,token_id,fee,active,currency,tz FROM accounts ORDER BY name'), staff: all('SELECT * FROM staff ORDER BY ord IS NULL, ord, name'), pos: get('pos') ? { shop: get('pos').shop, store: at } : null, crew_error: bad ? TEXT[bad] ?? 'Nguồn báo lỗi.' : null, pos_people: people.list, pos_others: people.others, users: all('SELECT id,name,role,staff_id FROM users ORDER BY id'), limits: store.limits() }; }],
   };
   const POST = {
-    '/api/logout': [1, (b, u, req) => { const t = req.headers.cookie.split('; ').find(c => c.startsWith(name + '=')).slice(name.length + 1); run('DELETE FROM sessions WHERE id=?', sha(t)); return { headers: { 'Set-Cookie': cookie('', 0) }, body: { ok: true } }; }],
-    '/api/password': [1, (b, u) => { need(verify(String(b.old ?? ''), u.pw), 'Mật khẩu hiện tại không đúng.', 403); run('UPDATE users SET pw=? WHERE id=?', hash(password(b.next)), u.id); run('DELETE FROM sessions WHERE user_id=?', u.id); return enter(u.id); }],
+    '/api/phone': [3, async b => { need(phone, 'Bản xem thử không mở được cho điện thoại.'); const v = {}; for (const k of ['wifi', 'online']) if (typeof b[k] === 'boolean') v[k] = b[k]; await phone.set(v); return { body: await phoneState() }; }],
+    '/api/logout': [1, (b, u, req) => { const t = req.headers.cookie.split('; ').find(c => c.startsWith(name + '=')).slice(name.length + 1); run('DELETE FROM sessions WHERE id=?', sha(t)); return { headers: { 'Set-Cookie': cookie('', 0, req) }, body: { ok: true } }; }],
+    '/api/password': [1, (b, u, req) => { need(verify(String(b.old ?? ''), u.pw), 'Mật khẩu hiện tại không đúng.', 403); run('UPDATE users SET pw=? WHERE id=?', hash(password(b.next)), u.id); run('DELETE FROM sessions WHERE user_id=?', u.id); return enter(u.id, req); }],
     '/api/targets': [3, (b, u) => {
       const month = aMonth(b.month); need(Array.isArray(b.rows) && b.rows.length && b.rows.length <= 500, 'Chưa có mục tiêu nào.');
       tx(() => { for (const r of b.rows) {
@@ -75,32 +83,33 @@ export function createApp({ store, key, puller, fetcher = fetch, clock = Date.no
       if (b.id == null) run('INSERT INTO staff(name,pos_id,keywords,ord) VALUES(?,?,?,?)', n, pos, words, ord); else run('UPDATE staff SET name=?,pos_id=?,keywords=?,active=?,ord=? WHERE id=?', n, pos, words, b.active === false ? 0 : 1, ord, b.id);
     }],
     '/api/owner': [3, b => { need(Array.isArray(b.ids) && b.ids.length && b.ids.length <= 500 && b.ids.every(i => typeof i === 'string' && one('SELECT 1 FROM camps WHERE id=?', i)), 'Chọn camp.'); const who = b.staff_id === null || b.staff_id === 0 ? b.staff_id : staffId(b.staff_id), from = b.all_days ? '2000-01-01' : dayOf(clock()); tx(() => { for (const i of b.ids) { run('DELETE FROM owners WHERE camp_id=? AND from_day>=?', i, from); run('INSERT INTO owners VALUES(?,?,?)', i, from, who); } }); }],
-    '/api/limits': [3, b => { const v = { max: amount(b.max, 1, 100, 'Mức trần'), warn: amount(b.warn, 0, 100, 'Mức cảnh báo'), goal: amount(b.goal, 1e6, 1e11, 'Doanh số tháng'), min_cost: amount(b.min_cost, 0, 1e9, 'Mức chi tối thiểu'), thb: amount(b.thb, 1, 1e5, 'Tỷ giá baht'), usd: amount(b.usd, 1, 1e6, 'Tỷ giá đô'), cancelled: b.cancelled === true }; need(v.warn < v.max, 'Mức sắp vượt phải thấp hơn mức trần.'); set('limits', { ...get('limits', {}), ...v }); }],
+    '/api/limits': [3, b => { const v = { max: amount(b.max, 1, 100, 'Mức trần'), warn: amount(b.warn, 0, 100, 'Mức cảnh báo'), goal: amount(b.goal, 1e6, 1e11, 'Doanh số tháng'), min_cost: amount(b.min_cost, 0, 1e9, 'Mức chi tối thiểu'), camp_min: amount(b.camp_min ?? store.limits().camp_min, 0, 1e9, 'Mức chi của camp cần xem'), thb: amount(b.thb, 1, 1e5, 'Tỷ giá baht'), usd: amount(b.usd, 1, 1e6, 'Tỷ giá đô'), cancelled: b.cancelled === true }; need(v.warn < v.max, 'Mức sắp vượt phải thấp hơn mức trần.'); set('limits', { ...get('limits', {}), ...v }); }],
     '/api/user': [3, b => { need(['all', 'staff'].includes(b.role), 'Chọn quyền xem.'); const n = text(b.name, 'tên đăng nhập', 40); need(!one('SELECT 1 FROM users WHERE name=?', n), 'Tên đăng nhập đã có.'); run('INSERT INTO users(name,pw,role,staff_id) VALUES(?,?,?,?)', n, hash(password(b.password)), b.role, b.role === 'staff' ? staffId(b.staff_id) : null); }],
     '/api/user/drop': [3, b => { need(one("SELECT 1 FROM users WHERE id=? AND role<>'owner'", b.id), 'Không xóa được chủ sở hữu.'); run('DELETE FROM users WHERE id=?', b.id); }],
   };
-  const local = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) && !req.headers['x-forwarded-for'];
+  const home = ip => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip), local = req => home(req.socket.remoteAddress) && home(req.socket.localAddress) && !req.headers['x-forwarded-for'];
   function login(b, req) {
-    const k = req.socket.remoteAddress, t = tries.get(k) ?? { n: 0, at: 0 }; if (clock() - t.at > 15 * 60e3) t.n = 0; need(t.n < 8, 'Sai quá nhiều lần. Chờ 15 phút rồi thử lại.', 429); t.n++; t.at = clock(); tries.set(k, t);
-    const u = one('SELECT * FROM users WHERE name=?', String(b.name ?? '')), ok = verify(String(b.password ?? '').slice(0, 200), u?.pw ?? dummy); need(u && ok, 'Sai tên đăng nhập hoặc mật khẩu.', 401); tries.delete(k); return enter(u.id);
+    const far = phone?.isOnline(via(req)), k = far ? 'xa:' + String(req.headers['cf-connecting-ip'] ?? '').slice(0, 64) : req.socket.remoteAddress, t = tries.get(k) ?? { n: 0, at: 0 }; if (clock() - t.at > 15 * 60e3) t.n = 0; need(t.n < 8, 'Sai quá nhiều lần. Chờ 15 phút rồi thử lại.', 429); t.n++; t.at = clock(); tries.set(k, t);
+    const u = one('SELECT * FROM users WHERE name=?', String(b.name ?? '')), ok = verify(String(b.password ?? '').slice(0, 200), u?.pw ?? dummy); need(u && ok, 'Sai tên đăng nhập hoặc mật khẩu.', 401); tries.delete(k); return enter(u.id, req);
   }
   async function body(req) { let n = 0; const parts = []; for await (const c of req) { n += c.length; need(n <= 2e5, 'Dữ liệu quá lớn.', 413); parts.push(c); } try { const j = JSON.parse(Buffer.concat(parts)); if (j && typeof j === 'object' && !Array.isArray(j)) return j; } catch { /* báo bên dưới */ } throw new No('Dữ liệu không hợp lệ.'); }
 
   const server = createServer(async (req, res) => {
-    const send = (status, data, headers = {}) => { const raw = typeof data === 'string' || Buffer.isBuffer(data); res.writeHead(status, { ...HEAD, ...(secure ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), 'Content-Type': 'application/json; charset=utf-8', ...headers }); res.end(raw ? data : JSON.stringify(data)); };
+    const send = (status, data, headers = {}) => { const raw = typeof data === 'string' || Buffer.isBuffer(data); res.writeHead(status, { ...HEAD, ...(via(req)?.startsWith('https:') ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), 'Content-Type': 'application/json; charset=utf-8', ...headers }); res.end(raw ? data : JSON.stringify(data)); };
     try {
-      need(req.headers.host === new URL(origin).host, 'Sai địa chỉ truy cập.', 421); const url = new URL(req.url, origin), path = url.pathname;
+      const here = via(req); need(here, 'Sai địa chỉ truy cập.', 421); const url = new URL(req.url, origin), path = url.pathname;
       if (req.method === 'GET') {
         if (Object.hasOwn(FILES, path)) return send(200, readFileSync(new URL(FILES[path][0], WEB)), { 'Content-Type': FILES[path][1] + '; charset=utf-8' });
-        const u = whoami(req); if (path === '/api/boot') return send(200, { version: VERSION, setup: !hasOwner(), mock, today: dayOf(clock()), user: u && { name: u.name, role: u.role } });
-        need(Object.hasOwn(GET, path), 'Không có trang này.', 404); need(u, 'Cần đăng nhập.', 401); need(LEVELS[u.role] >= GET[path][0], 'Tài khoản này không có quyền xem.', 403); return send(200, await GET[path][1](url.searchParams, u));
+        const u = whoami(req); if (path === '/api/boot') return send(200, { version: VERSION, pc: onPc(req), setup: !hasOwner(), mock, today: dayOf(clock()), user: u && { name: u.name, role: u.role } });
+        need(Object.hasOwn(GET, path), 'Không có trang này.', 404); need(u, 'Cần đăng nhập.', 401); need(LEVELS[u.role] >= GET[path][0], 'Tài khoản này không có quyền xem.', 403); need(onPc(req) || !PC_ONLY.has(path), 'Mục này chỉ mở được trên máy tính đang chạy BBG.', 403); return send(200, await GET[path][1](url.searchParams, u));
       }
-      need(req.method === 'POST', 'Không hỗ trợ.', 405); need(req.headers.origin === origin && req.headers['content-type']?.startsWith('application/json'), 'Yêu cầu bị từ chối.', 403); const b = await body(req); let r;
-      if (path === '/api/setup') { need(!hasOwner(), 'Đã có chủ sở hữu.', 409); need(local(req), 'Tạo tài khoản đầu tiên trên chính máy đang chạy BBG.', 403); r = enter(Number(run("INSERT INTO users(name,pw,role) VALUES(?,?,'owner')", text(b.name, 'tên đăng nhập', 40), hash(password(b.password))).lastInsertRowid)); }
+      need(req.method === 'POST', 'Không hỗ trợ.', 405); need(req.headers.origin === here && req.headers['content-type']?.startsWith('application/json'), 'Yêu cầu bị từ chối.', 403); const b = await body(req); let r;
+      if (path === '/api/setup') { need(!hasOwner(), 'Đã có chủ sở hữu.', 409); need(onPc(req), 'Tạo tài khoản đầu tiên trên chính máy đang chạy BBG.', 403); r = enter(Number(run("INSERT INTO users(name,pw,role) VALUES(?,?,'owner')", text(b.name, 'tên đăng nhập', 40), hash(password(b.password))).lastInsertRowid), req); }
       else if (path === '/api/login') r = login(b, req);
-      else { need(Object.hasOwn(POST, path), 'Không có thao tác này.', 404); const u = whoami(req); need(u, 'Cần đăng nhập.', 401); need(LEVELS[u.role] >= POST[path][0], 'Tài khoản này không có quyền.', 403); r = await POST[path][1](b, u, req); }
+      else { need(Object.hasOwn(POST, path), 'Không có thao tác này.', 404); const u = whoami(req); need(u, 'Cần đăng nhập.', 401); need(LEVELS[u.role] >= POST[path][0], 'Tài khoản này không có quyền.', 403); need(onPc(req) || !PC_ONLY.has(path), 'Mục này chỉ sửa được trên máy tính đang chạy BBG.', 403); r = await POST[path][1](b, u, req); }
       send(200, r?.body ?? { ok: true }, r?.headers);
     } catch (e) { if (!(e instanceof No)) log('request', e.message); if (!res.headersSent) send(e instanceof No ? e.status : 500, { ok: false, message: e instanceof No ? e.message : 'BBG gặp lỗi. Thử lại sau.' }); }
   });
+  phone?.attach(server.listeners('request')[0]);
   return { server, routes: { get: GET, post: POST } };
 }

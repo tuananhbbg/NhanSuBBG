@@ -1,10 +1,16 @@
-BBG NHÂN SỰ v1.9
+BBG NHÂN SỰ v1.13
 
 CẬP NHẬT TỪ BẢN TRƯỚC
 1. Giải nén file ZIP vào cùng chỗ với thư mục bản cũ. Không cần chép đè gì.
 2. Đóng cửa sổ đen của bản cũ.
 3. Bấm đúp CHAY-BBG-NHAN-SU.bat trong thư mục mới. BBG tự lấy token, cài đặt và số liệu từ bản cũ.
 Chạy ổn rồi thì có thể xóa thư mục bản cũ. Từ v1.0 lên, BBG đọc lại đơn từ đầu tháng nên lần đầu mất nhiều phút.
+
+XEM TRÊN ĐIỆN THOẠI
+Trên máy tính, vào menu Xem trên điện thoại, bấm Bật rồi quét mã QR bằng camera điện thoại.
+- Cùng Wi-Fi: không cần cài gì. Windows hỏi tường lửa thì tích Private networks, bấm Allow access.
+- Ở bất cứ đâu: bấm đúp CAI-XEM-TU-XA.bat một lần, rồi bấm Bật. Mỗi lần bật là một đường dẫn mới.
+Máy tính phải bật và cửa sổ đen phải mở.
 
 DOANH SỐ
 Là đơn TẠO trong ngày trên POSCake, tại kho đang tính, có gắn marketer. Không tính đơn đã hủy hoặc đã xóa

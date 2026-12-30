@@ -1,7 +1,7 @@
 import { plain } from './util.mjs';
 import { DatabaseSync } from 'node:sqlite';
 
-export const LIMITS = { max: 28, warn: 25, min_cost: 300000, goal: 350000000, thb: 760, usd: 26000, cancelled: false };
+export const LIMITS = { max: 28, warn: 25, min_cost: 300000, camp_min: 50000, goal: 350000000, thb: 760, usd: 26000, cancelled: false };
 const TABLES = `
 CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE tokens(id INTEGER PRIMARY KEY, label TEXT NOT NULL, box TEXT NOT NULL, error TEXT);
