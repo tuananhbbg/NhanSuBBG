@@ -69,3 +69,133 @@ section.set{padding:24px 26px;margin-bottom:18px}.set h1{font-size:23px;letter-s
 .preview-empty{padding:48px 18px;white-space:normal;text-align:center}
 .preview-empty b{display:block;margin-bottom:5px}
 .preview-empty small{display:block;color:var(--soft);font-size:13px}
+
+
+/* ---------- Tối ưu điện thoại ---------- */
+@media(max-width:760px){
+  html{scroll-padding-top:72px}
+  body{overflow-x:hidden}
+  .shell{display:block;min-height:100svh}
+  .side{position:sticky;top:0;z-index:30;height:auto;min-height:64px;box-shadow:0 3px 14px #10182820}
+  .brand{min-height:64px;margin:0 10px;padding:8px 8px;gap:10px;border:0}
+  .brand img{width:34px;height:34px}
+  .brand strong{font-size:16px;letter-spacing:.08em}
+  .brand small{font-size:10px}
+  .burger{display:block;min-width:76px;min-height:44px;margin-left:auto;margin-right:3px;padding:8px 13px!important;font-size:14px}
+  .side nav{display:none;position:absolute;inset-inline:0;top:100%;z-index:31;max-height:min(72svh,560px);overflow-y:auto;padding:8px 12px 16px;background:var(--navy);border-top:1px solid #26314a;box-shadow:0 14px 22px #10182835}
+  .side.on nav{display:flex}
+  .side nav h2{padding:14px 12px 6px}
+  .side nav a{min-height:46px;padding:11px 13px;font-size:14px}
+  .side .me{display:none!important}
+  main{width:100%;max-width:none;padding:15px 12px calc(34px + env(safe-area-inset-bottom))}
+  .head{display:flex;flex-direction:column;align-items:stretch;gap:9px;margin-bottom:14px}
+  .head h1{font-size:23px;line-height:1.22}
+  .head p{font-size:13px;line-height:1.45}
+  .stamp{width:100%;justify-content:space-between;gap:8px;font-size:12.5px}
+  .stamp .btn{min-height:42px;padding:8px 11px}
+  .when{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin-bottom:14px}
+  .tabs{width:100%;min-width:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:3px}
+  .tabs button{min-width:0;min-height:40px;padding:7px 3px;font-size:12px;white-space:normal;line-height:1.2}
+  .when form{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;width:100%;gap:6px}
+  .when form input{width:100%;min-width:0;min-height:42px;padding:7px 5px;font-size:13px}
+  .when form span{font-size:12px}
+  .when form .btn{min-height:42px;padding:7px 11px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:13px}
+  .kpis>div{min-width:0;padding:11px 12px;border-radius:13px}
+  .kpis span{font-size:10.5px;line-height:1.3}
+  .kpis b{font-size:clamp(16px,4.7vw,21px);line-height:1.25;overflow-wrap:anywhere}
+  .kpis small{font-size:11.5px;line-height:1.35}
+  .notes,.alarm{padding:11px 13px;margin-bottom:12px;font-size:13px}
+  .card{border-radius:13px;margin-bottom:13px}
+  .card>header{padding:13px 14px;align-items:flex-start}
+  .card h2,.base h2{font-size:16px;gap:8px}
+  .card header span,.card>footer,.foot{font-size:12px}
+  .card>footer{padding:12px 14px}
+  .chips{gap:7px;padding:0 12px 14px}
+  .chips span{padding:8px 10px;font-size:12px}
+  .chips b{font-size:15px}
+  .sum{padding-inline:13px;font-size:13.5px;line-height:1.45}
+  .foldbar{padding:10px 13px 13px}
+  .weeks{padding:0 12px 12px}
+  .weeks .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .weeks button{min-height:42px;padding:6px 3px;font-size:12px}
+  .weeks button small{font-size:10px}
+  .facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+  .facts>div{min-width:0}
+  .facts b{font-size:18px;overflow-wrap:anywhere}
+  .detail{padding:13px;border:1px solid var(--line)}
+  .detail .btn{min-height:44px;width:100%}
+  .cards,.cards>tbody{display:block;width:100%}
+  .cards>thead{display:none}
+  .cards>tbody>tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin:0;padding:13px;border-bottom:1px solid var(--line);background:var(--sheet)}
+  .cards>tbody>tr+tr{border-top:0}
+  .cards>tbody>tr>td{display:block;min-width:0;width:auto;position:static!important;left:auto!important;padding:0!important;border:0;text-align:left;white-space:normal;overflow-wrap:anywhere;background:transparent!important;font-size:13px}
+  .cards>tbody>tr>td[data-l]::before{content:attr(data-l);display:block;margin-bottom:2px;color:var(--soft);font-size:10.5px;font-weight:600;letter-spacing:.02em}
+  .cards>tbody>tr>td:first-child{grid-column:1/-1;padding-bottom:7px!important;border-bottom:1px solid var(--line)}
+  .cards>tbody>tr>td:first-child b{font-size:14px}
+  .cards>tbody>tr>td small{font-size:11px;overflow-wrap:anywhere}
+  .cards.staff>tbody>tr{border-radius:12px;margin:0 0 9px;border:1px solid var(--line);box-shadow:0 1px 2px #10182808}
+  .cards.staff>tbody>tr>td:first-child{order:-2;grid-column:1/2;padding:0!important;border:0}
+  .cards.staff>tbody>tr>.mark{order:-1;grid-column:2/3;text-align:right;align-self:start}
+  .cards.staff>tbody>tr>.mark::before{display:none}
+  .cards.staff>tbody>tr.total{background:var(--soft-sheet);border:1px solid var(--gold-line)}
+  .cards.staff>tbody>tr.total>td:first-child{grid-column:1/2}
+  .cards.staff>tbody>tr.open{display:block;padding:12px;background:var(--soft-sheet)}
+  .cards.staff>tbody>tr.open>td{display:block;width:100%;padding:8px 0!important}
+  .cards.staff>tbody>tr.open>td:first-child{border:0}
+  .cards.staff>tbody>tr.open .fit{position:static;width:100%!important}
+  .cards.staff>tbody>tr.open .inner.scroll{overflow-x:auto}
+  .cards.staff>tbody>tr.open .inner .cards>tbody>tr{display:grid}
+  .cards.staff .rate{min-width:0}
+  .cards.staff .goal{min-width:0}
+  .cards.staff td[data-l="Đánh giá"]::before{display:none}
+  .scroll{max-width:100%;overscroll-behavior-x:contain}
+  .inner.scroll{overflow-x:auto}
+  .more-bar{gap:7px}
+  .more-bar .btn,.foldbar .btn{min-height:43px}
+  .set,section.set{padding:16px 13px;margin-bottom:12px;border-radius:13px}
+  .set h1{font-size:21px}
+  .set h2{font-size:16px}
+  .set>p{font-size:13px;line-height:1.45}
+  .fields{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;margin:12px 0}
+  .fields label,.fields .wide,.kpi label{min-width:0;width:100%;flex:auto}
+  .fields label{font-size:13px}
+  .fields label>*{width:100%;min-height:43px;font-size:16px}
+  .fields .tick{display:flex;align-items:center}
+  .fields .tick input{width:20px;height:20px;min-height:20px}
+  .fields .btn,.set .btn{min-height:44px;width:100%}
+  .set .scroll{overflow-x:auto}
+  .set table{min-width:560px}
+  .set .aim{min-width:0;width:100%}
+  .aim th,.aim td{font-size:12px;padding:8px 5px}
+  .set .aim input{width:100%;max-width:none;min-width:0;font-size:15px;padding:7px 5px}
+  .set .aim th:last-child,.set .aim td:last-child{display:none}
+  .swap{align-items:center;gap:10px}
+  .swap>div{min-width:0}
+  .swap .btn{flex:none;width:auto;min-width:70px}
+  .pick{max-height:50svh}
+  .pick label{min-height:46px;padding:10px 12px}
+  .find{display:grid;grid-template-columns:1fr;gap:8px}
+  .find input{width:100%;min-height:44px}
+  .scan{gap:12px}
+  .qr{width:min(180px,55vw);height:auto;aspect-ratio:1}
+  .scan .url{font-size:14px}
+  .gate{width:calc(100% - 24px);max-width:440px;margin:8vh auto;padding:24px 18px}
+  .gate input{min-height:46px;font-size:16px}
+  .gate .btn{min-height:46px;width:100%}
+  #toast{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:auto;max-width:none;transform:none;text-align:center}
+  .preview-empty{padding:28px 12px}
+}
+@media(max-width:380px){
+  main{padding-inline:10px}
+  .kpis{grid-template-columns:1fr}
+  .when form{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+  .when form .btn{grid-column:1/-1;width:100%}
+  .cards>tbody>tr{gap:9px 8px;padding:11px}
+}
+@media(min-width:761px) and (max-width:1000px){
+  .side{position:sticky;top:0;z-index:20}
+  .side nav{position:absolute;top:100%;left:0;right:0;max-height:calc(100vh - 70px);background:var(--navy);box-shadow:0 14px 22px #10182835}
+  .side .me{display:none!important}
+  .head h1{font-size:25px}
+}
