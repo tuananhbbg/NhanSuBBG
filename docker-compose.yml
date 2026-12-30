@@ -1,0 +1,47 @@
+services:
+  bbg:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bbg-nhan-su
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "8092"
+      BBG_HOST: "0.0.0.0"
+      BBG_NO_BROWSER: "1"
+      BBG_ORIGIN: ${BBG_ORIGIN:?Set BBG_ORIGIN in .env}
+    volumes:
+      - ./du-lieu:/app/du-lieu
+    expose:
+      - "8092"
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2
+    container_name: bbg-caddy
+    restart: unless-stopped
+    depends_on:
+      - bbg
+    env_file:
+      - .env
+    environment:
+      BBG_DOMAIN: ${BBG_DOMAIN:?Set BBG_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  caddy_data:
+  caddy_config:
