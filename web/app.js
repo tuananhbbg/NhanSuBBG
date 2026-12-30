@@ -201,9 +201,9 @@ function drawPosLive(data) {
         <div><span>ĐƠN HỦY</span><b>${nf(data.totals.cancelled)}</b><small>Tách riêng, không cộng doanh số</small></div>
         <div><span>ĐƠN CẦN KIỂM TRA</span><b>${nf(data.totals.no_store + data.totals.other_currency)}</b><small>Chưa chọn kho hoặc ngoại tệ</small></div>
       </div>
-      <div class="scroll"><table>
+      <div class="scroll"><table class="cards pos-live-table">
         <thead><tr><th>NGƯỜI BÁN / MARKETER</th><th>TỔNG ĐƠN</th><th>ĐƠN HỢP LỆ</th><th>DOANH SỐ</th><th>ĐƠN HỦY</th><th>CHƯA CHỌN KHO</th><th>NGOẠI TỆ</th></tr></thead>
-        <tbody>${data.rows.length ? data.rows.map(r => t`<tr><td><b>${r.name}</b><small>${r.id}</small></td><td>${nf(r.orders)}</td><td>${nf(r.valid_orders)}</td><td>${baht(r.sales_thb)}</td><td>${nf(r.cancelled)}</td><td>${nf(r.no_store)}</td><td>${nf(r.other_currency)}</td></tr>`) : t`<tr><td colspan="7">Không có đơn hàng phù hợp trong khoảng ngày này.</td></tr>`}</tbody>
+        <tbody>${data.rows.length ? data.rows.map(r => t`<tr><td><b>${r.name}</b><small>${r.id}</small></td><td data-l="Tổng đơn">${nf(r.orders)}</td><td data-l="Đơn hợp lệ">${nf(r.valid_orders)}</td><td data-l="Doanh số">${baht(r.sales_thb)}</td><td data-l="Đơn hủy">${nf(r.cancelled)}</td><td data-l="Chưa chọn kho">${nf(r.no_store)}</td><td data-l="Ngoại tệ">${nf(r.other_currency)}</td></tr>`) : t`<tr><td colspan="7">Không có đơn hàng phù hợp trong khoảng ngày này.</td></tr>`}</tbody>
       </table></div>
       <p class="foot">Dữ liệu được gọi mới từ POSCake mỗi lần mở hoặc bấm tải lại. BBG chỉ tổng hợp theo người bán; không đưa tên, số điện thoại hoặc địa chỉ khách hàng lên màn hình này.</p>
     `}
@@ -309,6 +309,9 @@ const ACT = {
   droptoken: async b => { if (!confirm('Xóa token này? Các tài khoản dùng nó sẽ ngừng đọc số.')) return; await api('/api/token/drop', { id: +b.dataset.id }); await show(); }, dropuser: async b => { if (!confirm('Xóa người xem này?')) return; await api('/api/user/drop', { id: +b.dataset.id }); await show(); },
 };
 document.addEventListener('submit', async ev => { ev.preventDefault(); const f = ev.target, btn = ev.submitter; if (btn) btn.disabled = true; try { const m = await DO[f.dataset.do](Object.fromEntries(new FormData(f)), f); if (m) say(m); } catch (e) { say(e.message, true); } finally { if (btn) btn.disabled = false; } });
+document.addEventListener('click', ev => {
+  if (ev.target.closest('.side nav a')) $('.side')?.classList.remove('on');
+});
 document.addEventListener('click', async ev => { const b = ev.target.closest('[data-act]'); if (!b) return; try { await ACT[b.dataset.act](b); } catch (e) { say(e.message, true); } });
 addEventListener('hashchange', () => { scrollTo(0, 0); show(); });
 // Tự làm mới bảng; không vẽ lại khi đang chọn camp hoặc gõ ngày, và không đụng trang Cài đặt.
